@@ -1,10 +1,6 @@
-import fs from "fs";
-import path from "path";
 import crypto from "crypto";
+import { MongoClient, Db } from "mongodb";
 import { User, Driver, DailyOperation, AuditLog, Vehicle, DriverLocation, Trip } from "../types";
-
-const DB_FILE_DIR = path.join(process.cwd(), "data");
-const DB_FILE_PATH = path.join(DB_FILE_DIR, "db.json");
 
 interface DatabaseSchema {
   users: User[];
@@ -107,9 +103,6 @@ const getInitialSeedData = (): DatabaseSchema => {
     }
   ];
 
-  // We seed some past submissions:
-  // John had an approved daily operation yesterday with Cash in Hand = 15,000 NGN.
-  // Today's report will automatically start with Cash Before = 15,000 NGN.
   const dailyOperations: DailyOperation[] = [
     {
       _id: "op_seed_1",
@@ -129,9 +122,9 @@ const getInitialSeedData = (): DatabaseSchema => {
         cashCollected: 25000,
         cashDeposit: 15000,
         cashBefore: 0,
-        cashInHand: 10000, // 25000 - 15000 + 0
+        cashInHand: 10000,
       },
-      earnings: 35000, // 50000 - 15000
+      earnings: 35000,
       status: "Approved",
       notes: "First operating day seed report. Everything perfect.",
       submittedAt: new Date(new Date().setDate(new Date().getDate() - 2)).toISOString(),
@@ -158,10 +151,10 @@ const getInitialSeedData = (): DatabaseSchema => {
       cash: {
         cashCollected: 30000,
         cashDeposit: 25000,
-        cashBefore: 10000, // from twoDaysAgoStr
-        cashInHand: 15000, // 30000 - 25000 + 10000
+        cashBefore: 10000,
+        cashInHand: 15000,
       },
-      earnings: 45000, // 60000 - 15000
+      earnings: 45000,
       status: "Approved",
       notes: "Yesterday's completed sheet. Paid with some delay.",
       submittedAt: new Date(new Date().setDate(new Date().getDate() - 1)).toISOString(),
@@ -189,9 +182,9 @@ const getInitialSeedData = (): DatabaseSchema => {
         cashCollected: 20000,
         cashDeposit: 15000,
         cashBefore: 0,
-        cashInHand: 5000, // 20000 - 15000 + 0
+        cashInHand: 5000,
       },
-      earnings: 28000, // 40000 - 12000
+      earnings: 28000,
       status: "Submitted",
       notes: "Submitted yesterday, awaiting admin review.",
       submittedAt: new Date(new Date().setDate(new Date().getDate() - 1)).toISOString(),
@@ -248,44 +241,58 @@ const getInitialSeedData = (): DatabaseSchema => {
   };
 };
 
+let mongoClient: MongoClient | null = null;
+let mongoDb: Db | null = null;
+
+export const connectDb = async () => {
+  const uri = process.env.MONGODB_URI || "mongodb://localhost:27017/adexng";
+  console.log(`Connecting to MongoDB at URI: ${uri}`);
+  mongoClient = await MongoClient.connect(uri);
+  mongoDb = mongoClient.db();
+  console.log("Connected to MongoDB database successfully.");
+  await JsonDb.loadCache();
+};
+
 export class JsonDb {
-  private static cachedData: DatabaseSchema | null = null;
+  private static cachedData: DatabaseSchema = {
+    users: [],
+    drivers: [],
+    dailyOperations: [],
+    auditLogs: [],
+    vehicles: [],
+    driverLocations: [],
+    trips: []
+  };
 
-  private static ensureDbExists() {
-    if (!fs.existsSync(DB_FILE_DIR)) {
-      fs.mkdirSync(DB_FILE_DIR, { recursive: true });
-    }
+  public static async loadCache() {
+    if (!mongoDb) throw new Error("Database not connected");
 
-    if (!fs.existsSync(DB_FILE_PATH)) {
-      const initialData = getInitialSeedData();
-      fs.writeFileSync(DB_FILE_PATH, JSON.stringify(initialData, null, 2), "utf-8");
-      this.cachedData = initialData;
-    } else if (!this.cachedData) {
-      try {
-        const raw = fs.readFileSync(DB_FILE_PATH, "utf-8");
-        this.cachedData = JSON.parse(raw);
-      } catch (e) {
-        console.error("Failed to read database, resetting to seed data", e);
-        const initialData = getInitialSeedData();
-        fs.writeFileSync(DB_FILE_PATH, JSON.stringify(initialData, null, 2), "utf-8");
-        this.cachedData = initialData;
+    const collections = ["users", "drivers", "dailyOperations", "auditLogs", "vehicles", "driverLocations", "trips"];
+    
+    // Seed database if empty
+    const usersCount = await mongoDb.collection("users").countDocuments();
+    if (usersCount === 0) {
+      console.log("MongoDB is empty. Seeding initial data...");
+      const seed = getInitialSeedData();
+      for (const col of collections) {
+        const dataArray = seed[col as keyof DatabaseSchema];
+        if (dataArray && dataArray.length > 0) {
+          await mongoDb.collection(col).insertMany(dataArray as any);
+        }
       }
     }
+
+    // Load data into cache
+    for (const col of collections) {
+      const docs = await mongoDb.collection(col).find({}).toArray();
+      // Map MongoDB docs back to cache format (cleaning up _id mapping if needed, although we store it as string _id)
+      (this.cachedData as any)[col] = docs;
+    }
+    console.log("Memory database cache fully sync'd from MongoDB.");
   }
 
   private static get(): DatabaseSchema {
-    this.ensureDbExists();
-    const data = this.cachedData!;
-    if (!data.vehicles) data.vehicles = [];
-    if (!data.driverLocations) data.driverLocations = [];
-    if (!data.trips) data.trips = [];
-    return data;
-  }
-
-  private static save(data: DatabaseSchema) {
-    this.ensureDbExists();
-    this.cachedData = data;
-    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), "utf-8");
+    return this.cachedData;
   }
 
   // Generic audit logging tool
@@ -300,7 +307,12 @@ export class JsonDb {
       tenantId,
     };
     db.auditLogs.unshift(newLog);
-    this.save(db);
+
+    if (mongoDb) {
+      mongoDb.collection("auditLogs").insertOne(newLog as any).catch((err) => {
+        console.error("Failed background write to MongoDB auditLogs:", err);
+      });
+    }
   }
 
   // --- COLLECTION: users ---
@@ -337,7 +349,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.users.push(newUser);
-      JsonDb.save(db);
+      
+      if (mongoDb) {
+        mongoDb.collection("users").insertOne(newUser as any).catch((err) => {
+          console.error("Failed background write to MongoDB users:", err);
+        });
+      }
       return newUser;
     },
 
@@ -352,7 +369,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.users[idx] = updatedUser;
-      JsonDb.save(db);
+      
+      if (mongoDb) {
+        mongoDb.collection("users").replaceOne({ _id: id as any }, updatedUser as any).catch((err) => {
+          console.error("Failed background write to MongoDB users update:", err);
+        });
+      }
       return updatedUser;
     }
   };
@@ -391,7 +413,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.drivers.push(newDriver);
-      JsonDb.save(db);
+
+      if (mongoDb) {
+        mongoDb.collection("drivers").insertOne(newDriver as any).catch((err) => {
+          console.error("Failed background write to MongoDB drivers:", err);
+        });
+      }
       return newDriver;
     },
 
@@ -406,7 +433,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.drivers[idx] = updatedDriver;
-      JsonDb.save(db);
+
+      if (mongoDb) {
+        mongoDb.collection("drivers").replaceOne({ _id: id as any }, updatedDriver as any).catch((err) => {
+          console.error("Failed background write to MongoDB drivers update:", err);
+        });
+      }
       return updatedDriver;
     }
   };
@@ -469,7 +501,12 @@ export class JsonDb {
       };
 
       db.dailyOperations.push(newOp);
-      JsonDb.save(db);
+      
+      if (mongoDb) {
+        mongoDb.collection("dailyOperations").insertOne(newOp as any).catch((err) => {
+          console.error("Failed background write to MongoDB dailyOperations:", err);
+        });
+      }
       return newOp;
     },
 
@@ -507,7 +544,12 @@ export class JsonDb {
       };
 
       db.dailyOperations[idx] = updatedOp;
-      JsonDb.save(db);
+      
+      if (mongoDb) {
+        mongoDb.collection("dailyOperations").replaceOne({ _id: id as any }, updatedOp as any).catch((err) => {
+          console.error("Failed background write to MongoDB dailyOperations update:", err);
+        });
+      }
       return updatedOp;
     },
 
@@ -515,7 +557,12 @@ export class JsonDb {
       const db = JsonDb.get();
       const lengthBefore = db.dailyOperations.length;
       db.dailyOperations = db.dailyOperations.filter((o) => o._id !== id);
-      JsonDb.save(db);
+      
+      if (mongoDb) {
+        mongoDb.collection("dailyOperations").deleteOne({ _id: id as any }).catch((err) => {
+          console.error("Failed background delete to MongoDB dailyOperations:", err);
+        });
+      }
       return db.dailyOperations.length < lengthBefore;
     },
 
@@ -578,7 +625,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.vehicles.push(newVehicle);
-      JsonDb.save(db);
+      
+      if (mongoDb) {
+        mongoDb.collection("vehicles").insertOne(newVehicle as any).catch((err) => {
+          console.error("Failed background write to MongoDB vehicles:", err);
+        });
+      }
       return newVehicle;
     },
     updateOne: (id: string, updates: Partial<Vehicle>): Vehicle | null => {
@@ -592,7 +644,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.vehicles[idx] = updated;
-      JsonDb.save(db);
+
+      if (mongoDb) {
+        mongoDb.collection("vehicles").replaceOne({ _id: id as any }, updated as any).catch((err) => {
+          console.error("Failed background write to MongoDB vehicles update:", err);
+        });
+      }
       return updated;
     }
   };
@@ -623,7 +680,12 @@ export class JsonDb {
         createdAt: new Date().toISOString(),
       };
       db.driverLocations.push(newDl);
-      JsonDb.save(db);
+
+      if (mongoDb) {
+        mongoDb.collection("driverLocations").insertOne(newDl as any).catch((err) => {
+          console.error("Failed background write to MongoDB driverLocations:", err);
+        });
+      }
       return newDl;
     }
   };
@@ -655,7 +717,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.trips.push(newTrip);
-      JsonDb.save(db);
+
+      if (mongoDb) {
+        mongoDb.collection("trips").insertOne(newTrip as any).catch((err) => {
+          console.error("Failed background write to MongoDB trips:", err);
+        });
+      }
       return newTrip;
     },
     updateOne: (id: string, updates: Partial<Trip>): Trip | null => {
@@ -669,7 +736,12 @@ export class JsonDb {
         updatedAt: new Date().toISOString(),
       };
       db.trips[idx] = updated;
-      JsonDb.save(db);
+
+      if (mongoDb) {
+        mongoDb.collection("trips").replaceOne({ _id: id as any }, updated as any).catch((err) => {
+          console.error("Failed background write to MongoDB trips update:", err);
+        });
+      }
       return updated;
     }
   };

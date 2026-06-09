@@ -9,19 +9,13 @@ import monitoringRoutes from "./src/server/monitoringRoutes";
 import locationRoutes from "./src/server/locationRoutes";
 import tripRoutes from "./src/server/tripRoutes";
 import vehicleRoutes from "./src/server/vehicleRoutes";
-import { JsonDb } from "./src/db/jsonDb";
+import { JsonDb, connectDb } from "./src/db/jsonDb";
 
 const app = express();
 const server = http.createServer(app);
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3001;
 
-// Initialize db and seed data on launch
-try {
-  (JsonDb as any).ensureDbExists();
-  console.log("JSON Database initialised successfully.");
-} catch (e) {
-  console.error("Failed to boot JSON database:", e);
-}
+// Database initialization is handled asynchronously during boot
 
 // Global Middlewares
 app.use(express.json());
@@ -86,11 +80,18 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   });
 });
 
-setupFrontend().then(() => {
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`=======================================================`);
-    console.log(`  Driver Operations PWA: http://localhost:${PORT}`);
-    console.log(`  Mode: ${isProduction ? "Production" : "Development"}`);
-    console.log(`=======================================================`);
+connectDb()
+  .then(() => {
+    setupFrontend().then(() => {
+      server.listen(PORT, "0.0.0.0", () => {
+        console.log(`=======================================================`);
+        console.log(`  Driver Operations PWA: http://localhost:${PORT}`);
+        console.log(`  Mode: ${isProduction ? "Production" : "Development"}`);
+        console.log(`=======================================================`);
+      });
+    });
+  })
+  .catch((err) => {
+    console.error("Database connection failure. Exiting.", err);
+    process.exit(1);
   });
-});

@@ -92,7 +92,7 @@ router.get("/submission-status", requireAdmin, (req: Request, res: Response): vo
   }
 });
 
-// GET /reports/summary (Multi-filter aggregate analytics report)
+// GET /reports/summary (Multi-filter aggregate reports summary)
 router.get("/summary", (req: Request, res: Response): void => {
   try {
     const userPayload = (req as any).user;

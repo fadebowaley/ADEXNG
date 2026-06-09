@@ -99,9 +99,9 @@ export default function App() {
 
   // UI Navigation states (Unified Tab Index)
   // On Mobile: maps to bottom nav tabs: 'home' | 'dailyops' | 'trips' | 'wallet' | 'profile'
-  // On Desktop: maps to sidebar tabs: 'dashboard' | 'drivers' | 'vehicles' | 'trips' | 'operations' | 'tracking' | 'reports' | 'analytics' | 'settings' | 'profile'
+  // On Desktop: maps to sidebar tabs: 'dashboard' | 'drivers' | 'vehicles' | 'trips' | 'operations' | 'tracking' | 'reports' | 'settings' | 'profile'
   const [activeTab, setActiveTab] = useState<string>("dashboard");
-  const [mobileTab, setMobileTab] = useState<"home" | "dailyops" | "trips" | "wallet" | "profile">("home");
+  const [mobileTab, setMobileTab] = useState<"home" | "dailyops" | "history" | "wallet" | "profile">("home");
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   // Forms & Modal states
@@ -303,6 +303,12 @@ export default function App() {
     return new Date().toLocaleDateString("en-US", options);
   };
 
+  const getTodaySubmissionStatus = () => {
+    const todayStr = new Date().toISOString().split("T")[0];
+    const todayOp = operations.find((op: any) => op.date === todayStr);
+    return todayOp ? todayOp.status : "Pending";
+  };
+
   // PWA trigger utility
   const triggerPwaInstall = () => {
     if (pwaPrompt) {
@@ -334,7 +340,7 @@ export default function App() {
         if (activeTab === "dashboard") setMobileTab("home");
         else if (activeTab === "operations") setMobileTab("dailyops");
         else if (activeTab === "trips" || activeTab === "tracking") setMobileTab("home");
-        else if (activeTab === "reports" || activeTab === "analytics") setMobileTab("wallet");
+        else if (activeTab === "reports") setMobileTab("wallet");
         else if (activeTab === "profile" || activeTab === "settings") setMobileTab("profile");
       }
     };
@@ -372,6 +378,20 @@ export default function App() {
   // Geolocation watch handlers
   const lastLocationSentRef = useRef<{ latitude: number; longitude: number; time: number } | null>(null);
   const watchGpsRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, isCamera = false) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setActiveReceiptPhoto(reader.result as string);
+        showToast("success", isCamera ? "Photo captured successfully!" : "Photo selected successfully!");
+      };
+      reader.readAsDataURL(file);
+    }
+  };
 
   const fetchActiveTrip = async () => {
     if (!auth.token || auth.user?.role !== "Driver") return;
@@ -647,19 +667,13 @@ export default function App() {
     };
   }, [auth.token, auth.user, gpsEnabled, activeTrip?._id, activeTrip?.status]);
 
-  // Live map polling
   useEffect(() => {
-    if (!auth.token || auth.user?.role !== "Admin" || (isMobile ? mobileTab !== "trips" : activeTab !== "tracking")) {
+    if (!auth.token || auth.user?.role !== "Admin" || (isMobile ? true : activeTab !== "tracking")) {
       return;
     }
 
     fetchLiveVehicles();
-    const timer = setInterval(() => {
-      fetchLiveVehicles();
-    }, 10000);
-
-    return () => clearInterval(timer);
-  }, [auth.token, auth.user, activeTab, mobileTab, isMobile]);
+  }, [auth.token, auth.user, activeTab, isMobile]);
 
   // Auth sync & loader boot
   useEffect(() => {
@@ -740,7 +754,7 @@ export default function App() {
       const stats = await fetchApi(`/api/monitoring/today?date=${dateStr}`);
       setTodayStats(stats);
     } catch (err: any) {
-      console.warn("Failed retrieving analytics", err);
+      console.warn("Failed retrieving dashboard stats", err);
     } finally {
       setStatsLoading(false);
     }
@@ -1621,7 +1635,7 @@ export default function App() {
                   <div className="w-10 h-10 bg-neutral-100 rounded-lg flex items-center justify-center">
                     <FileText className="w-5 h-5 text-black" />
                   </div>
-                  <h3 className="text-lg font-semibold text-neutral-950">Reporting & Analytics</h3>
+                  <h3 className="text-lg font-semibold text-neutral-950">Enterprise Reporting</h3>
                   <p className="text-neutral-500 text-xs leading-relaxed">
                     Export operations data cleanly, trace driver performance indices, and review automated compliance metrics instantly.
                   </p>
@@ -1666,7 +1680,7 @@ export default function App() {
     // MOBILE PWA NATIVE EXPERIENCE
     // -------------------------------------------------------------
     return (
-      <div className="min-h-screen bg-neutral-50 text-neutral-900 flex flex-col justify-between font-sans">
+      <div className="h-screen max-h-screen overflow-hidden bg-neutral-50 text-neutral-900 flex flex-col justify-between font-sans">
         
         {/* Mobile Header Bar */}
         <header className="bg-black text-white px-4 py-3 flex items-center justify-between sticky top-0 z-40 shadow-sm">
@@ -1696,6 +1710,17 @@ export default function App() {
               </span>
             )}
 
+            {auth.user?.role === "Driver" && (
+              <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold font-mono tracking-wider border ${
+                gpsStatus === "Tracking" 
+                  ? "bg-green-500/10 text-green-400 border-green-500/20" 
+                  : "bg-red-500/10 text-red-400 border-red-500/20"
+              }`}>
+                <span className={`w-1 h-1 rounded-full ${gpsStatus === "Tracking" ? "bg-green-400 animate-pulse" : "bg-red-400"}`}></span>
+                {gpsStatus === "Tracking" ? "GPS ACTIVE" : "GPS OFF"}
+              </span>
+            )}
+
             {/* Avatar shortcut */}
             <div
               onClick={() => setMobileTab("profile")}
@@ -1718,221 +1743,119 @@ export default function App() {
 
           {/* MOBILE TAB: HOME (Driver/Admin Dashboard Command Center) */}
           {mobileTab === "home" && (
-            <div className="space-y-5 animate-fade-in pb-8">
+            <div className="space-y-4 animate-fade-in pb-8">
               {/* Driver greeting & Code */}
-              <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-neutral-100 shadow-xs">
+              <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-neutral-100 shadow-xs">
                 <div>
                   <h3 className="text-base font-extrabold text-neutral-900 tracking-tight">Hello, {auth.user?.name}</h3>
                   <span className="text-[10px] font-mono text-neutral-400 font-semibold block mt-0.5">{getReadableTodayString()}</span>
                 </div>
                 {auth.driverProfile && (
                   <div className="text-right">
-                    <span className="px-2.5 py-1 bg-neutral-900 text-white rounded-lg text-[9px] font-mono uppercase font-black tracking-wider shadow-sm">
+                    <span className="px-2.5 py-1 bg-black text-white rounded-lg text-[9px] font-mono uppercase font-black tracking-wider shadow-sm">
                       {auth.driverProfile.driverCode}
                     </span>
                   </div>
                 )}
               </div>
 
-              {/* Automatic Location Status Indicator (Persistent Alert) */}
-              {auth.user?.role === "Driver" && (
-                <div className={`p-3 rounded-2xl border flex items-start gap-2.5 shadow-xs transition-colors ${
-                  gpsStatus === "Tracking" 
-                    ? "bg-green-50 border-green-200/60 text-green-800" 
-                    : gpsStatus === "Denied" 
-                    ? "bg-rose-50 border-rose-200/60 text-rose-800"
-                    : "bg-amber-50 border-amber-200/60 text-amber-800"
-                }`}>
-                  <CircleDot className={`w-4 h-4 mt-0.5 flex-shrink-0 ${gpsStatus === "Tracking" ? "text-green-600 animate-pulse" : "text-amber-600"}`} />
-                  <div className="space-y-0.5 text-[10px]">
-                    <span className="font-bold block uppercase tracking-wider">
-                      {gpsStatus === "Tracking" 
-                        ? "Google Location Tracking: Active" 
-                        : gpsStatus === "Denied" 
-                        ? "Google Location Access: Denied" 
-                        : "Location Initialization Alert"}
-                    </span>
-                    <span className="opacity-90 leading-relaxed block">
-                      {gpsStatus === "Tracking" 
-                        ? "GPS tracking is active to calculate driving mileage automatically. Location services must remain ON permanently."
-                        : gpsStatus === "Denied"
-                        ? "Please grant location access in phone settings. Geolocation is required to submit shifts and logs."
-                        : "Waiting for GPS sensor link. Make sure location permissions are enabled on your device."}
-                    </span>
-                  </div>
-                </div>
-              )}
-
               {/* Driver Shift Controller (Trip Toggle Button Component) - Only visible to Drivers */}
               {auth.user?.role === "Driver" && (
-                <div className="bg-gradient-to-br from-neutral-900 via-neutral-950 to-indigo-950 text-white p-5 rounded-2xl shadow-md border border-neutral-800 space-y-4 relative overflow-hidden">
-                  <div className="absolute right-0 top-0 w-24 h-24 bg-indigo-500/5 rounded-full blur-xl pointer-events-none"></div>
-                  
-                  <div className="flex justify-between items-center text-xs">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl bg-indigo-900/40 border border-indigo-700/30 flex items-center justify-center text-indigo-400">
-                        <Car className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="text-[8px] text-neutral-400 block uppercase tracking-wider font-semibold">Active Vehicle</span>
-                        <span className="font-bold text-white font-mono text-[11px]">{auth.driverProfile?.vehicleNumber || "No vehicle linked"}</span>
-                      </div>
+                <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs flex items-center justify-between min-h-[72px]">
+                  <div className="flex flex-col gap-0.5">
+                    <div className="text-[10px] text-neutral-450 uppercase font-mono tracking-wider">Vehicle: {auth.driverProfile?.vehicleNumber || "LAG-888-AB"}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full ${activeTrip ? "bg-green-500 animate-pulse" : "bg-neutral-400"}`}></span>
+                      <span className="text-xs font-bold text-neutral-900 uppercase">
+                        {activeTrip ? `Online • ${(activeTrip.totalDistance || 0).toFixed(2)} KM` : "Offline"}
+                      </span>
                     </div>
-                    
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-widest border font-mono ${
-                      activeTrip 
-                        ? "bg-green-500/10 text-green-400 border-green-500/20" 
-                        : "bg-neutral-800 text-neutral-400 border-neutral-700"
-                    }`}>
-                      {activeTrip ? (
-                        <>
-                          <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></span>
-                          On Shift
-                        </>
-                      ) : (
-                        <>
-                          <span className="w-1.5 h-1.5 rounded-full bg-neutral-500"></span>
-                          Offline
-                        </>
-                      )}
-                    </span>
                   </div>
-
-                  <div className="border-t border-neutral-800/80 pt-3.5 flex flex-col items-center justify-center text-center">
-                    {activeTrip ? (
-                      <div className="w-full space-y-4">
-                        <div className="grid grid-cols-2 gap-3 bg-neutral-900/60 p-3.5 rounded-xl border border-neutral-800/30 text-center font-mono">
-                          <div>
-                            <span className="text-[8px] text-neutral-400 block uppercase font-sans tracking-wider">Shift Distance</span>
-                            <span className="text-xl font-black text-indigo-300 font-mono tracking-tight">{(activeTrip.totalDistance || 0).toFixed(2)} KM</span>
-                          </div>
-                          <div>
-                            <span className="text-[8px] text-neutral-400 block uppercase font-sans tracking-wider">Start Time</span>
-                            <span className="text-sm font-bold text-neutral-200 mt-1 block">
-                              {new Date(activeTrip.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                            </span>
-                          </div>
-                        </div>
-                        
-                        <div className="flex gap-2">
-                          {activeTrip.status === "Active" ? (
-                            <button
-                              onClick={handlePauseTrip}
-                              className="flex-1 bg-neutral-800 hover:bg-neutral-750 border border-neutral-700 text-neutral-200 rounded-xl font-bold py-3 text-xs flex items-center justify-center gap-1.5 min-h-[46px] cursor-pointer transition-all active:scale-98"
-                            >
-                              <Pause className="w-4 h-4" /> Pause Shift
-                            </button>
-                          ) : (
-                            <button
-                              onClick={handleResumeTrip}
-                              className="flex-1 bg-indigo-600 hover:bg-indigo-750 text-white rounded-xl font-bold py-3 text-xs flex items-center justify-center gap-1.5 min-h-[46px] cursor-pointer transition-all active:scale-98 shadow-sm"
-                            >
-                              <Play className="w-4 h-4" /> Resume Shift
-                            </button>
-                          )}
-                          <button
-                            onClick={handleCompleteTrip}
-                            disabled={completeTripLoading}
-                            className="flex-1 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold py-3 text-xs flex items-center justify-center gap-1.5 min-h-[46px] cursor-pointer transition-all active:scale-98 shadow-sm"
-                          >
-                            {completeTripLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Square className="w-4 h-4" />} End Shift
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="w-full space-y-3.5 py-1">
-                        <p className="text-[10px] text-neutral-400 leading-relaxed max-w-[260px] mx-auto">
-                          Ready to log operating metrics? Toggle shift tracking to begin monitoring route.
-                        </p>
-                        <button
-                          onClick={handleStartTrip}
-                          disabled={startTripLoading}
-                          className="w-full bg-gradient-to-r from-indigo-500 to-violet-600 hover:from-indigo-600 hover:to-violet-700 text-white font-extrabold py-3.5 rounded-xl text-xs flex items-center justify-center gap-2 min-h-[48px] cursor-pointer shadow-md transition-all active:scale-[0.97] tracking-wider uppercase"
-                        >
-                          {startTripLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 animate-pulse" />} Start Driving Shift
-                        </button>
-                      </div>
+                  <div className="flex items-center gap-2">
+                    {activeTrip && (
+                      <button
+                        onClick={activeTrip.status === "Active" ? handlePauseTrip : handleResumeTrip}
+                        className="p-2.5 bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 text-neutral-800 rounded-lg text-xs font-bold flex items-center justify-center min-h-[38px] cursor-pointer"
+                        title={activeTrip.status === "Active" ? "Pause Shift" : "Resume Shift"}
+                      >
+                        {activeTrip.status === "Active" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                      </button>
                     )}
+                    <button
+                      onClick={activeTrip ? handleCompleteTrip : handleStartTrip}
+                      disabled={activeTrip ? completeTripLoading : startTripLoading}
+                      className={`px-4 py-2.5 text-white rounded-lg text-xs font-bold min-h-[38px] flex items-center justify-center gap-1 cursor-pointer transition-all active:scale-98 ${
+                        activeTrip ? "bg-red-650 hover:bg-red-750" : "bg-black hover:bg-neutral-900"
+                      }`}
+                    >
+                      {(activeTrip ? completeTripLoading : startTripLoading) ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : activeTrip ? (
+                        "End Shift"
+                      ) : (
+                        "Start Shift"
+                      )}
+                    </button>
                   </div>
                 </div>
               )}
-
-              {/* Brilliant Curated Color Stats Cards Grid */}
-              <div className="grid grid-cols-2 gap-3">
-                {/* Compliance Target Card */}
-                <div className="bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-850 text-white p-4 rounded-2xl flex flex-col justify-between h-28 shadow-sm border border-indigo-500/20 relative overflow-hidden group">
-                  <div className="absolute right-[-4px] top-2 opacity-[0.08] transition-transform group-hover:scale-110">
-                    <TrendingUp className="w-16 h-16" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-indigo-200">Compliance target</span>
-                    <span className="text-xl font-black font-mono block tracking-tight text-white mt-1">{todayStats.compliancePercentage}%</span>
-                  </div>
-                  <div className="w-full bg-indigo-900/30 rounded-full h-1.5 mt-2 border border-white/5">
-                    <div className="bg-white h-1.5 rounded-full transition-all duration-500" style={{ width: `${todayStats.compliancePercentage}%` }}></div>
-                  </div>
-                </div>
-                
-                {/* Today's Earnings Card */}
-                <div className="bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-750 text-white p-4 rounded-2xl flex flex-col justify-between h-28 shadow-sm border border-emerald-400/20 relative overflow-hidden group">
-                  <div className="absolute right-[-4px] top-2 opacity-[0.08] transition-transform group-hover:scale-110">
-                    <DollarSign className="w-16 h-16" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-emerald-100">Today's Earnings</span>
-                    <span className="text-xl font-black font-mono block tracking-tight text-white mt-1">
-                      {formatNaira(todayStats.totalIncome - todayStats.totalExpenses)}
-                    </span>
-                  </div>
-                  <span className="text-[8px] text-emerald-200 font-sans block mt-1 tracking-wider">Net Shift Revenue</span>
-                </div>
-
-                {/* Cash in Pocket Card */}
-                <div className="bg-gradient-to-br from-amber-500 via-amber-600 to-orange-600 text-white p-4 rounded-2xl flex flex-col justify-between h-28 shadow-sm border border-amber-400/20 relative overflow-hidden group">
-                  <div className="absolute right-[-4px] top-2 opacity-[0.08] transition-transform group-hover:scale-110">
-                    <Wallet className="w-16 h-16" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-amber-100">Cash in Pocket</span>
-                    <span className="text-xl font-black font-mono block tracking-tight text-white mt-1">
-                      {formatNaira(todayStats.totalCashInHand)}
-                    </span>
-                  </div>
-                  <span className="text-[8px] text-amber-250 font-sans block mt-1 tracking-wider">Cash pocket total</span>
-                </div>
-
-                {/* Telemetry Status Card */}
-                <div className="bg-gradient-to-br from-blue-500 via-blue-600 to-indigo-750 text-white p-4 rounded-2xl flex flex-col justify-between h-28 shadow-sm border border-blue-400/20 relative overflow-hidden group">
-                  <div className="absolute right-[-4px] top-2 opacity-[0.08] transition-transform group-hover:scale-110">
-                    <Navigation className="w-16 h-16" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-blue-100">Google Location</span>
-                    <span className="text-[13px] font-extrabold block text-white font-sans mt-2.5 flex items-center gap-1.5">
-                      <span className={`w-2 h-2 rounded-full ${gpsStatus === "Tracking" ? "bg-green-400 animate-pulse" : "bg-amber-400 animate-ping"}`}></span>
-                      {gpsStatus === "Tracking" ? "Syncing Live" : gpsStatus}
-                    </span>
-                  </div>
-                  <span className="text-[8px] text-blue-200 font-sans block mt-1 tracking-wider">Permanently enabled</span>
-                </div>
-              </div>
 
               {/* Submit Daily Operations CTA Button - Only visible to Drivers */}
               {auth.user?.role === "Driver" && (
                 <button
                   onClick={() => { setMobileTab("dailyops"); setCurrentStep(1); }}
-                  className="w-full bg-neutral-950 text-white hover:bg-neutral-900 border border-neutral-800 adex-touch-target rounded-2xl text-xs font-bold gap-2 shadow-sm mt-1 flex items-center justify-center min-h-[48px] transition-all cursor-pointer hover:shadow-md active:scale-98"
+                  className="w-full bg-black text-white hover:bg-neutral-900 rounded-xl py-3.5 text-xs font-bold flex items-center justify-center gap-2 min-h-[48px] transition-all cursor-pointer shadow-sm active:scale-98"
                 >
-                  <Plus className="w-4 h-4 text-indigo-400" /> Submit Daily Statement Report
+                  <Plus className="w-4 h-4 text-white" /> Submit Daily Operations
                 </button>
               )}
 
+              {/* Key Metrics Grid */}
+              <div className="grid grid-cols-2 gap-3">
+                {/* Today's Earnings Card */}
+                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
+                  <div className="text-lg font-black font-mono tracking-tight text-neutral-950">
+                    {formatNaira(todayStats.totalIncome - todayStats.totalExpenses)}
+                  </div>
+                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Today's Earnings</div>
+                </div>
+                
+                {/* Cash in Hand Card */}
+                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
+                  <div className="text-lg font-black font-mono tracking-tight text-neutral-950">
+                    {formatNaira(todayStats.totalCashInHand)}
+                  </div>
+                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Cash in Hand</div>
+                </div>
+
+                {/* Pending Receipts Card */}
+                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
+                  <div className="text-lg font-black font-mono tracking-tight text-neutral-950">
+                    {pendingSyncList.reduce((acc, op) => acc + (op.receipts?.length || 0), 0)}
+                  </div>
+                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Pending Receipts</div>
+                </div>
+
+                {/* Submission Status Card */}
+                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
+                  <div className={`text-xs font-black uppercase tracking-wider font-sans mt-0.5 ${
+                    getTodaySubmissionStatus() === "Approved" 
+                      ? "text-green-600" 
+                      : getTodaySubmissionStatus() === "Rejected"
+                      ? "text-red-650"
+                      : "text-amber-500"
+                  }`}>
+                    {getTodaySubmissionStatus()}
+                  </div>
+                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Submission Status</div>
+                </div>
+              </div>
               {/* DRIVER STATEMENTS HISTORY LIST CARD */}
               <div className="space-y-3 pt-2">
                 <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Today's Operations Log</h4>
                 <div className="space-y-3">
-                  {operations.slice(0, 5).map((op: any) => (
-                    <div key={op._id} className="bg-white border border-neutral-200 p-4 rounded-2xl shadow-xs space-y-3">
+                  {operations.slice(0, 3).map((op: any) => (
+                    <div key={op._id} className="bg-white border border-neutral-100 p-4 rounded-xl shadow-xs space-y-3">
                       <div className="flex justify-between items-center text-xs">
                         <span className="font-extrabold font-mono text-neutral-950">{op.date}</span>
                         {getStatusBadge(op.status)}
@@ -1960,13 +1883,13 @@ export default function App() {
                         <div className="flex gap-2 pt-2.5 border-t border-neutral-100 justify-end">
                           <button
                             onClick={() => handleApproveOp(op._id)}
-                            className="bg-black hover:bg-neutral-900 text-white px-3.5 py-2 rounded-xl text-[10px] font-bold transition-all active:scale-95 cursor-pointer"
+                            className="bg-black hover:bg-neutral-900 text-white px-3.5 py-2 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer"
                           >
                             Approve
                           </button>
                           <button
                             onClick={() => setReviewingOp(op)}
-                            className="bg-red-50 hover:bg-red-100 text-red-600 px-3.5 py-2 rounded-xl text-[10px] font-bold transition-all active:scale-95 cursor-pointer border border-red-100"
+                            className="bg-red-50 hover:bg-red-100 text-red-600 px-3.5 py-2 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer border border-red-100"
                           >
                             Review Details
                           </button>
@@ -1975,7 +1898,7 @@ export default function App() {
                     </div>
                   ))}
                   {operations.length === 0 && (
-                    <p className="text-[10px] text-neutral-400 text-center py-6 bg-white border border-neutral-100 rounded-2xl">No operations logged.</p>
+                    <p className="text-[10px] text-neutral-400 text-center py-6 bg-white border border-neutral-100 rounded-xl">No operations logged.</p>
                   )}
                 </div>
               </div>
@@ -1989,7 +1912,7 @@ export default function App() {
                   </div>
                   <div className="space-y-2.5">
                     {tripList.slice(0, 3).map((t) => (
-                      <div key={t._id} className="bg-white border border-neutral-200 p-4 rounded-2xl shadow-xs space-y-2.5 font-mono text-[10px]">
+                      <div key={t._id} className="bg-white border border-neutral-250 p-4 rounded-xl shadow-xs space-y-2.5 font-mono text-[10px]">
                         <div className="flex justify-between items-center">
                           <span className="text-neutral-500 font-bold font-sans">Shift: {new Date(t.startTime).toLocaleDateString()}</span>
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[8px] font-extrabold bg-neutral-150 text-neutral-700 uppercase tracking-wider">
@@ -2003,7 +1926,7 @@ export default function App() {
                       </div>
                     ))}
                     {tripList.length === 0 && (
-                      <p className="text-[10px] text-neutral-400 text-center py-6 bg-white border border-neutral-100 rounded-2xl">No shifts logged today.</p>
+                      <p className="text-[10px] text-neutral-400 text-center py-6 bg-white border border-neutral-100 rounded-xl">No shifts logged today.</p>
                     )}
                   </div>
                 </div>
@@ -2011,401 +1934,391 @@ export default function App() {
             </div>
           )}
 
-          {/* MOBILE TAB: DAILY OPS WIZARD (Step-by-Step submission) */}
+          {/* MOBILE TAB: DAILY OPERATIONS WIZARD */}
           {mobileTab === "dailyops" && (
-            <div className="bg-white border border-neutral-200 p-5 rounded-xl shadow-xs space-y-4 animate-fade-in">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
-                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider font-mono">Report Wizard Step {currentStep} of 6</span>
-                <button onClick={() => { resetWizardForm(); setMobileTab("home"); }} className="p-1 hover:bg-neutral-100 rounded">
-                  <X className="w-4.5 h-4.5 text-neutral-450" />
-                </button>
-              </div>
-
-              {/* Progress Ring indicator */}
-              <div className="w-full bg-neutral-100 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-black h-full transition-all duration-300" style={{ width: `${(currentStep / 6) * 100}%` }}></div>
-              </div>
-
-              <div className="min-h-[220px] flex flex-col justify-between">
-                
-                {/* STEP 1: INCOME LEDGER */}
-                {currentStep === 1 && (
-                  <div className="space-y-4 step-transition">
-                    <div>
-                      <h3 className="text-base font-bold text-neutral-950">Record shift income</h3>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">Input online pay stats and physical cash fares collected.</p>
-                    </div>
-                    <div>
-                      <label className="adex-label">Uber Online Pay (₦)</label>
-                      <input
-                        type="number"
-                        placeholder="0"
-                        value={uberPay}
-                        onChange={(e) => setUberPay(e.target.value === "" ? "" : Number(e.target.value))}
-                        className="adex-input font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="adex-label">Offline Trips Cash (₦)</label>
-                      <input
-                        type="number"
-                        placeholder="0"
-                        value={offlinePay}
-                        onChange={(e) => setOfflinePay(e.target.value === "" ? "" : Number(e.target.value))}
-                        className="adex-input font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* STEP 2: EXPENSES LEDGER */}
-                {currentStep === 2 && (
-                  <div className="space-y-4 step-transition">
-                    <div>
-                      <h3 className="text-base font-bold text-neutral-950">Record shift expenses</h3>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">Input petrol fuel expenditures and miscellaneous log values.</p>
-                    </div>
-                    <div>
-                      <label className="adex-label">Petrol / Fuel Cost (₦)</label>
-                      <input
-                        type="number"
-                        placeholder="0"
-                        value={fuel}
-                        onChange={(e) => setFuel(e.target.value === "" ? "" : Number(e.target.value))}
-                        className="adex-input font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="adex-label">Other/Misc Expenses (₦)</label>
-                      <input
-                        type="number"
-                        placeholder="0"
-                        value={otherExpenses}
-                        onChange={(e) => setOtherExpenses(e.target.value === "" ? "" : Number(e.target.value))}
-                        className="adex-input font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* STEP 3: PHYSICAL CASH POSITION */}
-                {currentStep === 3 && (
-                  <div className="space-y-4 step-transition">
-                    <div>
-                      <h3 className="text-base font-bold text-neutral-950">Physical cash flow</h3>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">Input total cash collected and bank deposit values.</p>
-                    </div>
-                    <div>
-                      <label className="adex-label">Total Cash Collected (₦)</label>
-                      <input
-                        type="number"
-                        placeholder="0"
-                        value={cashCollected}
-                        onChange={(e) => setCashCollected(e.target.value === "" ? "" : Number(e.target.value))}
-                        className="adex-input font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="adex-label">Bank Deposit Made (₦)</label>
-                      <input
-                        type="number"
-                        placeholder="0"
-                        value={cashDeposit}
-                        onChange={(e) => setCashDeposit(e.target.value === "" ? "" : Number(e.target.value))}
-                        className="adex-input font-mono"
-                      />
-                    </div>
-                    <div className="bg-neutral-50 p-3 rounded-lg border border-neutral-200">
-                      <span className="adex-label text-[10px] block mb-0.5">Brought Forward Cash Balance</span>
-                      <span className="text-sm font-bold text-neutral-850 font-mono">{formatNaira(cashBefore)}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* STEP 4: RECEIPTS MULTI-UPLOAD EXP */}
-                {currentStep === 4 && (
-                  <div className="space-y-4 step-transition">
-                    <div>
-                      <h3 className="text-base font-bold text-neutral-950">Receipt photos upload</h3>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">Capture or upload receipt photos to verify shift expenses.</p>
-                    </div>
-
-                    <div className="p-3.5 bg-neutral-50 border border-neutral-200 rounded-lg space-y-3">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="adex-label text-[10px]">Category</label>
-                          <select
-                            value={activeReceiptCategory}
-                            onChange={(e) => setActiveReceiptCategory(e.target.value)}
-                            className="adex-input text-xs"
-                          >
-                            <option value="Fuel">Fuel</option>
-                            <option value="Maintenance">Maintenance</option>
-                            <option value="Tolls">Tolls</option>
-                            <option value="Misc">Misc</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="adex-label text-[10px]">Amount (₦)</label>
-                          <input
-                            type="number"
-                            placeholder="0"
-                            value={activeReceiptAmount}
-                            onChange={(e) => setActiveReceiptAmount(e.target.value === "" ? "" : Number(e.target.value))}
-                            className="adex-input text-xs font-mono"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Touch Friendly Camera Actions */}
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={triggerMockCamera}
-                          className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px]"
-                        >
-                          <Camera className="w-4 h-4 text-neutral-600" /> Take Photo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveReceiptPhoto("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='%23fafafa'/><text x='50' y='55' text-anchor='middle' font-size='6'>GALLERY IMAGE</text></svg>");
-                            showToast("success", "Selected from Gallery!");
-                          }}
-                          className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px]"
-                        >
-                          <ImageIcon className="w-4 h-4 text-neutral-600" /> Choose Gallery
-                        </button>
-                      </div>
-
-                      {activeReceiptPhoto && (
-                        <div className="flex items-center gap-3 bg-neutral-100 p-2.5 rounded-lg border border-neutral-200">
-                          <img src={activeReceiptPhoto} className="w-12 h-12 rounded object-cover" alt="Capture Thumbnail" />
-                          <div className="flex-1 text-[10px] text-neutral-650">
-                            Photo attached successfully. Click "Add Receipt" to log.
-                          </div>
-                          <button type="button" onClick={() => setActiveReceiptPhoto(null)} className="text-red-500 p-1 hover:bg-neutral-200 rounded">
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={handleAddReceipt}
-                        className="w-full adex-btn-primary py-2 text-xs"
-                      >
-                        Add Receipt to List
-                      </button>
-                    </div>
-
-                    {/* Receipts List */}
-                    {receiptsList.length > 0 && (
-                      <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
-                        <span className="text-[9px] font-bold text-neutral-450 uppercase block font-mono">Logged Receipts ({receiptsList.length})</span>
-                        {receiptsList.map((r) => (
-                          <div key={r.id} className="flex justify-between items-center p-2 bg-neutral-50 border border-neutral-150 rounded-lg text-xs font-mono">
-                            <div className="flex items-center gap-2">
-                              {r.photoUrl && <img src={r.photoUrl} className="w-6 h-6 rounded border border-neutral-300" />}
-                              <span>{r.category}: <b>{formatNaira(r.amount)}</b></span>
-                            </div>
-                            <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-500">
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* STEP 5: REVIEW STATEMENT SUMMARY */}
-                {currentStep === 5 && (
-                  <div className="space-y-4 step-transition">
-                    <div>
-                      <h3 className="text-base font-bold text-neutral-950">Review summary</h3>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">Please verify all calculations prior to submission.</p>
-                    </div>
-
-                    <div className="bg-neutral-950 text-neutral-200 p-4 rounded-lg space-y-2 text-xs font-mono">
-                      <div className="flex justify-between">
-                        <span>Total Income:</span>
-                        <span>{formatNaira(previewIncome)}</span>
-                      </div>
-                      <div className="flex justify-between text-neutral-400">
-                        <span>Expenses (Total):</span>
-                        <span>-{formatNaira(previewExpenses)}</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5">
-                        <span>Net Earnings:</span>
-                        <span className={previewEarnings >= 0 ? "text-green-400" : "text-red-400"}>{formatNaira(previewEarnings)}</span>
-                      </div>
-                      <div className="flex justify-between text-neutral-400">
-                        <span>Cash Collected:</span>
-                        <span>{formatNaira(previewCollected)}</span>
-                      </div>
-                      <div className="flex justify-between text-neutral-400">
-                        <span>Bank Deposit dropped:</span>
-                        <span>-{formatNaira(previewDeposit)}</span>
-                      </div>
-                      <div className="flex justify-between text-neutral-400">
-                        <span>Brought Forward:</span>
-                        <span>+{formatNaira(cashBefore)}</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5 text-sm">
-                        <span>Closing Cash Pocket:</span>
-                        <span>{formatNaira(previewCashInHand)}</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* STEP 6: COMMENTS & FINALIZE SUBMISSION */}
-                {currentStep === 6 && (
-                  <div className="space-y-4 step-transition">
-                    <div>
-                      <h3 className="text-base font-bold text-neutral-950">Add notes & submit</h3>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">Optional notes regarding mechanical health, route delays, etc.</p>
-                    </div>
-                    <div>
-                      <label className="adex-label">Operator Notes</label>
-                      <textarea
-                        rows={3}
-                        placeholder="Write down any notes for fleet coordinators..."
-                        value={opNotes}
-                        onChange={(e) => setOpNotes(e.target.value)}
-                        className="adex-input text-xs"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Next / Back navigation buttons */}
-                <div className="flex gap-2 pt-4 border-t border-neutral-100 mt-6">
-                  {currentStep > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(prev => prev - 1)}
-                      className="flex-1 adex-btn-secondary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
-                    >
-                      <ChevronLeft className="w-4 h-4" /> Back
-                    </button>
-                  )}
-                  {currentStep < 6 ? (
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(prev => prev + 1)}
-                      className="flex-1 adex-btn-primary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
-                    >
-                      Continue <ChevronRight className="w-4 h-4" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleSaveOperation("Submitted")}
-                      disabled={isSubmittingForm}
-                      className="flex-1 bg-black text-white hover:bg-neutral-900 rounded-lg font-semibold py-3 text-xs flex items-center justify-center gap-1 min-h-[46px] cursor-pointer"
-                    >
-                      {isSubmittingForm ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Submit Operation Sheet
-                    </button>
-                  )}
+            <div className="space-y-4 animate-fade-in pb-8">
+              <div className="bg-white border border-neutral-100 p-5 rounded-xl shadow-xs space-y-4">
+                <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider font-mono">Report Wizard Step {currentStep} of 6</span>
+                  <button onClick={() => { resetWizardForm(); setMobileTab("home"); }} className="p-1 hover:bg-neutral-100 rounded">
+                    <X className="w-4.5 h-4.5 text-neutral-450" />
+                  </button>
                 </div>
 
+                {/* Progress Ring indicator */}
+                <div className="w-full bg-neutral-100 h-1.5 rounded-full overflow-hidden">
+                  <div className="bg-black h-full transition-all duration-300" style={{ width: `${(currentStep / 6) * 100}%` }}></div>
+                </div>
+
+                <div className="min-h-[240px] flex flex-col justify-between">
+                  {/* STEP 1: INCOME LEDGER */}
+                  {currentStep === 1 && (
+                    <div className="space-y-4 step-transition">
+                      <div>
+                        <h3 className="text-base font-bold text-neutral-950">Record shift income</h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">Input online pay stats and physical cash fares collected.</p>
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px] font-bold">Uber Online Pay (₦)</label>
+                        <input
+                          type="number"
+                          placeholder="0"
+                          value={uberPay}
+                          onChange={(e) => setUberPay(e.target.value === "" ? "" : Number(e.target.value))}
+                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
+                        />
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px] font-bold">Offline Trips Cash (₦)</label>
+                        <input
+                          type="number"
+                          placeholder="0"
+                          value={offlinePay}
+                          onChange={(e) => setOfflinePay(e.target.value === "" ? "" : Number(e.target.value))}
+                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 2: EXPENSES LEDGER */}
+                  {currentStep === 2 && (
+                    <div className="space-y-4 step-transition">
+                      <div>
+                        <h3 className="text-base font-bold text-neutral-950">Record shift expenses</h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">Input petrol fuel expenditures and miscellaneous log values.</p>
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px] font-bold">Petrol / Fuel Cost (₦)</label>
+                        <input
+                          type="number"
+                          placeholder="0"
+                          value={fuel}
+                          onChange={(e) => setFuel(e.target.value === "" ? "" : Number(e.target.value))}
+                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
+                        />
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px] font-bold">Other/Misc Expenses (₦)</label>
+                        <input
+                          type="number"
+                          placeholder="0"
+                          value={otherExpenses}
+                          onChange={(e) => setOtherExpenses(e.target.value === "" ? "" : Number(e.target.value))}
+                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 3: PHYSICAL CASH POSITION */}
+                  {currentStep === 3 && (
+                    <div className="space-y-4 step-transition">
+                      <div>
+                        <h3 className="text-base font-bold text-neutral-950">Physical cash flow</h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">Input total cash collected and bank deposit values.</p>
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px] font-bold">Total Cash Collected (₦)</label>
+                        <input
+                          type="number"
+                          placeholder="0"
+                          value={cashCollected}
+                          onChange={(e) => setCashCollected(e.target.value === "" ? "" : Number(e.target.value))}
+                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
+                        />
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px] font-bold">Bank Deposit Made (₦)</label>
+                        <input
+                          type="number"
+                          placeholder="0"
+                          value={cashDeposit}
+                          onChange={(e) => setCashDeposit(e.target.value === "" ? "" : Number(e.target.value))}
+                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
+                        />
+                      </div>
+                      <div className="bg-neutral-50 p-3 rounded-lg border border-neutral-200">
+                        <span className="adex-label text-[10px] block mb-0.5">Brought Forward Cash Balance</span>
+                        <span className="text-sm font-bold text-neutral-850 font-mono">{formatNaira(cashBefore)}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 4: RECEIPTS MULTI-UPLOAD EXP */}
+                  {currentStep === 4 && (
+                    <div className="space-y-4 step-transition">
+                      <div>
+                        <h3 className="text-base font-bold text-neutral-950">Receipt photos upload</h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">Capture or upload receipt photos to verify shift expenses.</p>
+                      </div>
+
+                      {/* Hidden File Inputs for native mobile interaction */}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        ref={cameraInputRef}
+                        onChange={(e) => handleFileChange(e, true)}
+                        className="hidden"
+                      />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        ref={fileInputRef}
+                        onChange={(e) => handleFileChange(e, false)}
+                        className="hidden"
+                      />
+
+                      <div className="p-3.5 bg-neutral-50 border border-neutral-200 rounded-xl space-y-3">
+                        {/* Receipt Uploader Touch Target */}
+                        {!activeReceiptPhoto ? (
+                          <div 
+                            onClick={() => cameraInputRef.current?.click()}
+                            className="border border-dashed border-neutral-350 hover:border-neutral-400 rounded-lg p-5 text-center cursor-pointer space-y-2 py-6 bg-white transition-colors"
+                          >
+                            <div className="w-10 h-10 rounded-full bg-neutral-50 flex items-center justify-center mx-auto text-neutral-500">
+                              <Camera className="w-5 h-5" />
+                            </div>
+                            <div className="text-xs font-bold text-neutral-800">Tap to Capture Receipt</div>
+                            <div className="text-[9px] text-neutral-450">Uses phone camera natively</div>
+                          </div>
+                        ) : (
+                          <div className="relative rounded-lg overflow-hidden border border-neutral-200 bg-white aspect-video max-h-36 flex items-center justify-center">
+                            <img src={activeReceiptPhoto} className="w-full h-full object-cover" alt="Receipt Preview" />
+                            <div className="absolute bottom-2 right-2 flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => cameraInputRef.current?.click()}
+                                className="bg-white hover:bg-neutral-50 text-neutral-800 p-1.5 rounded shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer min-h-[32px] min-w-[32px]"
+                                title="Replace Photo"
+                              >
+                                <Camera className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActiveReceiptPhoto(null)}
+                                className="bg-white hover:bg-red-50 text-red-655 p-1.5 rounded shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer min-h-[32px] min-w-[32px]"
+                                title="Remove Photo"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => cameraInputRef.current?.click()}
+                            className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px] rounded-lg"
+                          >
+                            <Camera className="w-4 h-4 text-neutral-600" /> Camera
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px] rounded-lg"
+                          >
+                            <ImageIcon className="w-4 h-4 text-neutral-600" /> Gallery
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="adex-label text-[10px] font-bold">Category</label>
+                            <select
+                              value={activeReceiptCategory}
+                              onChange={(e) => setActiveReceiptCategory(e.target.value)}
+                              className="adex-input h-10 text-xs rounded-lg border-neutral-200"
+                            >
+                              <option value="Fuel">Fuel</option>
+                              <option value="Maintenance">Maintenance</option>
+                              <option value="Tolls">Tolls</option>
+                              <option value="Misc">Misc</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="adex-label text-[10px] font-bold">Amount (₦)</label>
+                            <input
+                              type="number"
+                              placeholder="0"
+                              value={activeReceiptAmount}
+                              onChange={(e) => setActiveReceiptAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                              className="adex-input h-10 text-xs font-mono rounded-lg border-neutral-200"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleAddReceipt}
+                          className="w-full adex-btn-primary py-2.5 text-xs rounded-lg min-h-[40px]"
+                        >
+                          Add Receipt to List
+                        </button>
+                      </div>
+
+                      {/* Receipts List */}
+                      {receiptsList.length > 0 && (
+                        <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
+                          <span className="text-[9px] font-bold text-neutral-450 uppercase block font-mono">Logged Receipts ({receiptsList.length})</span>
+                          {receiptsList.map((r) => (
+                            <div key={r.id} className="flex justify-between items-center p-2 bg-neutral-50 border border-neutral-100 rounded-lg text-xs font-mono">
+                              <div className="flex items-center gap-2">
+                                {r.photoUrl && <img src={r.photoUrl} className="w-6 h-6 rounded border border-neutral-200" />}
+                                <span>{r.category}: <b>{formatNaira(r.amount)}</b></span>
+                              </div>
+                              <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-505 cursor-pointer">
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* STEP 5: REVIEW STATEMENT SUMMARY */}
+                  {currentStep === 5 && (
+                    <div className="space-y-4 step-transition">
+                      <div>
+                        <h3 className="text-base font-bold text-neutral-950">Review summary</h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">Please verify all calculations prior to submission.</p>
+                      </div>
+
+                      <div className="bg-neutral-950 text-neutral-200 p-4 rounded-xl space-y-2 text-xs font-mono border border-neutral-800">
+                        <div className="flex justify-between">
+                          <span>Total Income:</span>
+                          <span>{formatNaira(previewIncome)}</span>
+                        </div>
+                        <div className="flex justify-between text-neutral-400">
+                          <span>Expenses (Total):</span>
+                          <span>-{formatNaira(previewExpenses)}</span>
+                        </div>
+                        <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5">
+                          <span>Net Earnings:</span>
+                          <span className={previewEarnings >= 0 ? "text-green-400" : "text-red-400"}>{formatNaira(previewEarnings)}</span>
+                        </div>
+                        <div className="flex justify-between text-neutral-400">
+                          <span>Cash Collected:</span>
+                          <span>{formatNaira(previewCollected)}</span>
+                        </div>
+                        <div className="flex justify-between text-neutral-400">
+                          <span>Bank Deposit dropped:</span>
+                          <span>-{formatNaira(previewDeposit)}</span>
+                        </div>
+                        <div className="flex justify-between text-neutral-400">
+                          <span>Brought Forward:</span>
+                          <span>+{formatNaira(cashBefore)}</span>
+                        </div>
+                        <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5 text-sm">
+                          <span>Closing Cash Pocket:</span>
+                          <span>{formatNaira(previewCashInHand)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 6: COMMENTS & FINALIZE SUBMISSION */}
+                  {currentStep === 6 && (
+                    <div className="space-y-4 step-transition">
+                      <div>
+                        <h3 className="text-base font-bold text-neutral-950">Add notes & submit</h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">Optional notes regarding mechanical health, route delays, etc.</p>
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px] font-bold">Operator Notes</label>
+                        <textarea
+                          rows={3}
+                          placeholder="Write down any notes for fleet coordinators..."
+                          value={opNotes}
+                          onChange={(e) => setOpNotes(e.target.value)}
+                          className="adex-input text-xs border-neutral-200 rounded-lg p-2.5"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Sticky Next / Back navigation buttons */}
+              <div className="adex-sticky-footer border-t border-neutral-150 bg-white/95 backdrop-blur-xs flex gap-2">
+                {currentStep > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(prev => prev - 1)}
+                    className="flex-1 adex-btn-secondary py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] rounded-lg animate-fade-in"
+                  >
+                    <ChevronLeft className="w-4 h-4" /> Back
+                  </button>
+                )}
+                {currentStep < 6 ? (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(prev => prev + 1)}
+                    className="flex-1 adex-btn-primary py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] rounded-lg animate-fade-in"
+                  >
+                    Continue <ChevronRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSaveOperation("Submitted")}
+                    disabled={isSubmittingForm}
+                    className="flex-1 bg-black text-white hover:bg-neutral-900 rounded-lg font-semibold py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] cursor-pointer"
+                  >
+                    {isSubmittingForm ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Submit Operations
+                  </button>
+                )}
               </div>
             </div>
           )}
 
-          {/* MOBILE TAB: TRIPS (Route tracking control console) */}
-          {mobileTab === "trips" && (
-            <div className="space-y-4 animate-fade-in">
+          {/* MOBILE TAB: HISTORY */}
+          {mobileTab === "history" && (
+            <div className="space-y-4 animate-fade-in pb-8">
               <div>
-                <h3 className="text-lg font-bold text-neutral-900">Driver Shift Tracking</h3>
-                <p className="text-neutral-500 text-xs mt-0.5">Control live shifts and tracking sensors</p>
+                <h3 className="text-base font-extrabold text-neutral-900 tracking-tight">Operations History</h3>
+                <p className="text-neutral-500 text-xs mt-0.5">View your previously submitted daily operational reports.</p>
               </div>
 
-              {/* Simplified Trip controls panel */}
-              <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-4">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-neutral-500 font-semibold uppercase">Assigned vehicle: <b>{auth.driverProfile?.vehicleNumber || "N/A"}</b></span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-50 text-green-700 border border-green-200">
-                    <CircleDot className="w-3 h-3 animate-pulse" /> {gpsStatus}
-                  </span>
-                </div>
-
-                {activeTrip ? (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-3 bg-neutral-50 p-3.5 rounded-lg border border-neutral-150 text-center font-mono">
+              <div className="space-y-3">
+                {operations.map((op: any) => (
+                  <div key={op._id} className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-3">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-[10px] text-neutral-450 uppercase font-mono tracking-wider">Date</span>
+                      <span className="font-extrabold font-mono text-neutral-950">{op.date}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 border-t border-b border-neutral-100 py-2.5 font-mono text-xs">
                       <div>
-                        <span className="text-[9px] text-neutral-400 block uppercase font-sans">Trip Distance</span>
-                        <span className="text-lg font-bold text-neutral-950 font-mono">{(activeTrip.totalDistance || 0).toFixed(2)} KM</span>
+                        <span className="block text-[9px] text-neutral-450 font-sans uppercase">Earnings</span>
+                        <span className="font-bold text-neutral-900 text-sm">{formatNaira(op.earnings)}</span>
                       </div>
                       <div>
-                        <span className="text-[9px] text-neutral-400 block uppercase font-sans">Start Clock</span>
-                        <span className="text-sm font-bold text-neutral-850">{new Date(activeTrip.startTime).toLocaleTimeString()}</span>
+                        <span className="block text-[9px] text-neutral-450 font-sans uppercase">Cash In Hand</span>
+                        <span className="font-bold text-neutral-900 text-sm">{formatNaira(op.cash.cashInHand)}</span>
                       </div>
                     </div>
-                    
-                    <div className="flex gap-2">
-                      {activeTrip.status === "Active" ? (
-                        <button
-                          onClick={handlePauseTrip}
-                          className="flex-1 adex-btn-secondary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
-                        >
-                          <Pause className="w-4 h-4" /> Pause Shift
-                        </button>
-                      ) : (
-                        <button
-                          onClick={handleResumeTrip}
-                          className="flex-1 adex-btn-primary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
-                        >
-                          <Play className="w-4 h-4" /> Resume Shift
-                        </button>
-                      )}
+                    <div className="flex justify-between items-center pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[9px] text-neutral-450 uppercase font-mono tracking-wider">Status:</span>
+                        {getStatusBadge(op.status)}
+                      </div>
                       <button
-                        onClick={handleCompleteTrip}
-                        disabled={completeTripLoading}
-                        className="flex-1 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold py-3 text-xs flex items-center justify-center gap-1 min-h-[46px] cursor-pointer"
+                        onClick={() => setReviewingOp(op)}
+                        className="text-[11px] font-bold text-neutral-900 hover:text-black bg-neutral-100 hover:bg-neutral-200 px-3 py-1.5 rounded-lg transition-all cursor-pointer min-h-[32px] flex items-center justify-center"
                       >
-                        {completeTripLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Square className="w-4 h-4" />} End Shift
+                        View Details
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <div className="text-center py-5 space-y-3">
-                    <p className="text-xs text-neutral-500 max-w-[240px] mx-auto leading-relaxed">
-                      Initialize location telemetry trackers before beginning transit operations.
-                    </p>
-                    <button
-                      onClick={handleStartTrip}
-                      disabled={startTripLoading}
-                      className="adex-btn-primary py-3 px-6 text-xs flex items-center gap-1.5 mx-auto min-h-[46px]"
-                    >
-                      {startTripLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Start New Shift
-                    </button>
+                ))}
+                {operations.length === 0 && (
+                  <div className="text-center py-12 bg-white border border-neutral-200 rounded-xl shadow-xs">
+                    <p className="text-xs text-neutral-400">No operations history found.</p>
                   </div>
                 )}
-              </div>
-
-              {/* Simplified Trips history log cards */}
-              <div className="space-y-3 pt-2">
-                <span className="text-xs font-bold text-neutral-400 uppercase tracking-wider block font-mono">Completed shift trips</span>
-                <div className="space-y-2">
-                  {tripList.map((t) => (
-                    <div key={t._id} className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs space-y-2 font-mono text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-neutral-500 font-semibold font-sans">Date: {new Date(t.startTime).toLocaleDateString()}</span>
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-neutral-100 text-neutral-700">{t.status}</span>
-                      </div>
-                      <div className="flex justify-between border-t border-neutral-50 pt-2 text-[10px]">
-                        <span>Odometer: <b>{(t.totalDistance || 0).toFixed(2)} KM</b></span>
-                        <span>Duration: <b>{Math.round((t.duration || 0) / 60)} Mins</b></span>
-                      </div>
-                    </div>
-                  ))}
-                  {tripList.length === 0 && (
-                    <p className="text-xs text-neutral-400 text-center py-6">No completed trips in log.</p>
-                  )}
-                </div>
               </div>
             </div>
           )}
@@ -2466,110 +2379,45 @@ export default function App() {
 
           {/* MOBILE TAB: PROFILE */}
           {mobileTab === "profile" && (
-            <div className="space-y-4 animate-fade-in">
+            <div className="space-y-4 animate-fade-in pb-28">
               <div>
-                <h3 className="text-lg font-bold text-neutral-900">Profile & Settings</h3>
-                <p className="text-neutral-500 text-xs mt-0.5">Transit employee profile metadata and settings</p>
+                <h3 className="text-base font-extrabold text-neutral-900 tracking-tight">Driver Profile</h3>
+                <p className="text-neutral-500 text-xs mt-0.5">Transit employee profile information</p>
               </div>
 
               {/* Info details */}
-              <div className="bg-white border border-neutral-200 p-5 rounded-xl shadow-xs space-y-4">
-                <div className="flex items-center gap-3 pb-3 border-b border-neutral-100">
-                  <div className="w-10 h-10 bg-black text-white text-xs font-bold rounded-lg flex items-center justify-center uppercase">
-                    {auth.user?.name.slice(0, 2)}
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-neutral-950 text-sm leading-none">{auth.user?.name}</h4>
-                    <span className="text-[9px] font-mono text-neutral-400 uppercase tracking-widest mt-1 block">Role: {auth.user?.role}</span>
-                  </div>
+              <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-3">
+                <div className="flex justify-between py-2 border-b border-neutral-100 text-xs">
+                  <span className="text-neutral-500">Driver Name:</span>
+                  <span className="font-extrabold text-neutral-900">{auth.user?.name}</span>
                 </div>
-
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex justify-between py-1 border-b border-neutral-50">
-                    <span className="text-neutral-500">Corporate Email:</span>
-                    <span className="font-semibold text-neutral-900">{auth.user?.email}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-neutral-50">
-                    <span className="text-neutral-500">Phone Number:</span>
-                    <span className="font-semibold text-neutral-900">{auth.user?.phone || "N/A"}</span>
-                  </div>
-                  {auth.driverProfile && (
-                    <>
-                      <div className="flex justify-between py-1 border-b border-neutral-50">
-                        <span className="text-neutral-500">Driver Code:</span>
-                        <span className="font-mono text-neutral-950">{auth.driverProfile.driverCode}</span>
-                      </div>
-                      <div className="flex justify-between py-1 border-b border-neutral-50">
-                        <span className="text-neutral-500">Assigned Plate:</span>
-                        <span className="font-mono text-neutral-950">{auth.driverProfile.vehicleNumber}</span>
-                      </div>
-                    </>
-                  )}
+                <div className="flex justify-between py-2 border-b border-neutral-100 text-xs">
+                  <span className="text-neutral-500">Vehicle:</span>
+                  <span className="font-bold text-neutral-900 font-mono">{auth.driverProfile?.vehicleNumber || "LAG-888-AB"}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b border-neutral-100 text-xs">
+                  <span className="text-neutral-500">Phone:</span>
+                  <span className="font-bold text-neutral-900">{auth.user?.phone || "N/A"}</span>
+                </div>
+                <div className="flex justify-between py-2 text-xs">
+                  <span className="text-neutral-500">Shift Status:</span>
+                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-widest border font-mono ${
+                    activeTrip 
+                      ? "bg-green-500/10 text-green-750 border-green-500/20" 
+                      : "bg-neutral-100 text-neutral-600 border-neutral-200"
+                  }`}>
+                    {activeTrip ? "Online" : "Offline"}
+                  </span>
                 </div>
               </div>
 
-              {/* General options */}
-              <div className="bg-white border border-neutral-200 rounded-xl shadow-xs overflow-hidden divide-y divide-neutral-100">
-                <button
-                  onClick={() => setShowChangePassModal(true)}
-                  className="w-full text-left p-4 hover:bg-neutral-50 text-xs font-semibold text-neutral-750 flex items-center gap-2"
-                >
-                  <Lock className="w-4 h-4 text-neutral-500" /> Update Access Password Key
-                </button>
-                {pwaPrompt && (
-                  <button
-                    onClick={triggerPwaInstall}
-                    className="w-full text-left p-4 hover:bg-neutral-50 text-xs font-semibold text-neutral-750 flex items-center gap-2"
-                  >
-                    <Smartphone className="w-4 h-4 text-neutral-500" /> Install Native System PWA
-                  </button>
-                )}
-                <button
-                  onClick={handleLogout}
-                  className="w-full text-left p-4 hover:bg-neutral-50 text-xs font-semibold text-red-600 flex items-center gap-2"
-                >
-                  <LogOut className="w-4 h-4 text-red-500" /> Exit active session
-                </button>
-              </div>
-
-              {/* PWA Change Password Dialog Modal */}
-              {showChangePassModal && (
-                <div className="fixed inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-                  <div className="bg-white rounded-xl border border-neutral-200 p-5 max-w-sm w-full space-y-4">
-                    <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
-                      <h4 className="text-sm font-bold text-neutral-950 uppercase tracking-wider block font-mono">Change Password</h4>
-                      <button onClick={() => setShowChangePassModal(false)} className="p-1 hover:bg-neutral-100 rounded">
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <form onSubmit={handleChangePassword} className="space-y-3">
-                      <div>
-                        <label className="adex-label text-[10px]">Current Password</label>
-                        <input
-                          type="password"
-                          required
-                          value={curPassword}
-                          onChange={(e) => setCurPassword(e.target.value)}
-                          className="adex-input text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="adex-label text-[10px]">New Password Key</label>
-                        <input
-                          type="password"
-                          required
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          className="adex-input text-xs"
-                        />
-                      </div>
-                      <button type="submit" disabled={changePassLoading} className="w-full adex-btn-primary py-2.5 text-xs">
-                        {changePassLoading ? "Updating..." : "Update Passkey"}
-                      </button>
-                    </form>
-                  </div>
-                </div>
-              )}
+              {/* Logout Button */}
+              <button
+                onClick={handleLogout}
+                className="w-full bg-red-650 hover:bg-red-750 text-white rounded-xl py-3.5 text-xs font-bold flex items-center justify-center gap-2 min-h-[48px] cursor-pointer shadow-sm transition-all active:scale-98"
+              >
+                <LogOut className="w-4 h-4 text-white" /> Exit Active Session (Logout)
+              </button>
             </div>
           )}
 
@@ -2579,9 +2427,9 @@ export default function App() {
         <nav className="adex-bottom-nav">
           {[
             { id: "home", label: "Home", icon: LayoutDashboard },
-            { id: "dailyops", label: "Daily Ops", icon: ReceiptText },
-            { id: "trips", label: "Trips", icon: Navigation },
+            { id: "dailyops", label: "Operations", icon: ReceiptText },
             { id: "wallet", label: "Wallet", icon: Wallet },
+            { id: "history", label: "History", icon: History },
             { id: "profile", label: "Profile", icon: User }
           ].map((nav) => {
             const IconComponent = nav.icon;
@@ -2592,7 +2440,7 @@ export default function App() {
                 onClick={() => {
                   setMobileTab(nav.id as any);
                   if (nav.id === "home") loadDashboardStats();
-                  else if (nav.id === "trips") fetchTripList();
+                  else if (nav.id === "history") loadOperations();
                   else if (nav.id === "dailyops") resetWizardForm();
                   else if (nav.id === "wallet") loadDashboardStats();
                 }}
@@ -2839,15 +2687,6 @@ export default function App() {
             Reports
           </button>
 
-          <button
-            onClick={() => { setActiveTab("analytics"); loadReports(); }}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-              activeTab === "analytics" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
-            }`}
-          >
-            <LineChart className="w-4 h-4" />
-            Analytics
-          </button>
 
           <button
             onClick={() => { setActiveTab("settings"); }}
@@ -3525,39 +3364,6 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 8: ANALYTICS */}
-        {activeTab === "analytics" && (
-          <div className="space-y-6 animate-fade-in">
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Operations Analytics</h2>
-              <p className="text-neutral-500 text-xs mt-0.5">Visual charts monitoring fleet cashflow trends and earnings growth</p>
-            </div>
-            <div className="grid md:grid-cols-2 gap-6">
-              <div className="bg-white border border-neutral-200 p-5 rounded-lg space-y-4">
-                <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Daily Earnings Trend (30 Days)</h3>
-                <div className="h-60 w-full relative flex items-end">
-                  <svg className="w-full h-full" viewBox="0 0 300 120" preserveAspectRatio="none">
-                    <path d="M0 110 L30 100 L60 105 L90 80 L120 70 L150 90 L180 50 L210 40 L240 60 L270 20 L300 10" fill="none" stroke="#000000" strokeWidth="3" />
-                  </svg>
-                </div>
-              </div>
-              <div className="bg-white border border-neutral-200 p-5 rounded-lg space-y-4">
-                <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Monthly Budget Summary</h3>
-                <div className="h-60 w-full flex items-end justify-around gap-2 pb-2">
-                  {[{ month: "Mar", income: 75, expense: 30 }, { month: "Apr", income: 85, expense: 35 }, { month: "May", income: 95, expense: 40 }, { month: "Jun", income: 110, expense: 45 }].map((bar, idx) => (
-                    <div key={idx} className="flex flex-col items-center gap-1.5 h-full justify-end flex-1">
-                      <div className="flex gap-1 items-end h-[85%] w-full max-w-[40px]">
-                        <div className="bg-black w-1/2 rounded-t" style={{ height: `${bar.income}%` }}></div>
-                        <div className="bg-neutral-300 w-1/2 rounded-t" style={{ height: `${bar.expense}%` }}></div>
-                      </div>
-                      <span className="text-[10px] font-semibold text-neutral-600 font-mono mt-1">{bar.month}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* TAB 9: SETTINGS */}
         {activeTab === "settings" && (
