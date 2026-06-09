@@ -1,0 +1,440 @@
+{
+  "users": [
+    {
+      "_id": "user_admin",
+      "name": "Super Admin",
+      "email": "admin@example.com",
+      "phone": "+2348000000001",
+      "passwordHash": "064899751fafa49d775b4e4616f6b3a2d4a0475e3cc734e59afd3950ef8a01eb",
+      "role": "Admin",
+      "isActive": true,
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-09T12:51:43.623Z",
+      "updatedAt": "2026-06-09T12:51:43.623Z"
+    },
+    {
+      "_id": "user_driver_1",
+      "name": "John Doe",
+      "email": "driver1@example.com",
+      "phone": "+2348011112222",
+      "passwordHash": "7022e1dc88e0f9f4462b1d4c77f2a37415ea2ea154c8648e301b9e00c6220c7b",
+      "role": "Driver",
+      "isActive": true,
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-09T12:51:43.623Z",
+      "updatedAt": "2026-06-09T12:51:43.623Z"
+    },
+    {
+      "_id": "user_driver_2",
+      "name": "Jane Smith",
+      "email": "driver2@example.com",
+      "phone": "+2348033334444",
+      "passwordHash": "7022e1dc88e0f9f4462b1d4c77f2a37415ea2ea154c8648e301b9e00c6220c7b",
+      "role": "Driver",
+      "isActive": true,
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-09T12:51:43.623Z",
+      "updatedAt": "2026-06-09T12:51:43.623Z"
+    }
+  ],
+  "drivers": [
+    {
+      "_id": "drv_John",
+      "userId": "user_driver_1",
+      "driverCode": "DRV001",
+      "fullName": "John Doe",
+      "phone": "+2348011112222",
+      "vehicleNumber": "LAG-888-AB",
+      "isActive": true,
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-09T12:51:43.623Z",
+      "updatedAt": "2026-06-09T12:51:43.623Z"
+    },
+    {
+      "_id": "drv_Jane",
+      "userId": "user_driver_2",
+      "driverCode": "DRV002",
+      "fullName": "Jane Smith",
+      "phone": "+2348033334444",
+      "vehicleNumber": "LAG-999-CD",
+      "isActive": true,
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-09T12:51:43.623Z",
+      "updatedAt": "2026-06-09T12:51:43.623Z"
+    }
+  ],
+  "dailyOperations": [
+    {
+      "_id": "op_seed_1",
+      "driverId": "drv_John",
+      "date": "2026-06-07",
+      "income": {
+        "uberPay": 35000,
+        "offlinePay": 15000,
+        "totalIncome": 50000
+      },
+      "expenses": {
+        "fuel": 12000,
+        "otherExpenses": 3000,
+        "totalExpenses": 15000
+      },
+      "cash": {
+        "cashCollected": 25000,
+        "cashDeposit": 15000,
+        "cashBefore": 0,
+        "cashInHand": 10000
+      },
+      "earnings": 35000,
+      "status": "Approved",
+      "notes": "First operating day seed report. Everything perfect.",
+      "submittedAt": "2026-06-07T12:51:43.623Z",
+      "reviewedBy": "admin@example.com",
+      "reviewedAt": "2026-06-07T12:51:43.623Z",
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-07T12:51:43.623Z",
+      "updatedAt": "2026-06-07T12:51:43.623Z"
+    },
+    {
+      "_id": "op_seed_2",
+      "driverId": "drv_John",
+      "date": "2026-06-08",
+      "income": {
+        "uberPay": 40000,
+        "offlinePay": 20000,
+        "totalIncome": 60000
+      },
+      "expenses": {
+        "fuel": 14000,
+        "otherExpenses": 1000,
+        "totalExpenses": 15000
+      },
+      "cash": {
+        "cashCollected": 30000,
+        "cashDeposit": 25000,
+        "cashBefore": 10000,
+        "cashInHand": 15000
+      },
+      "earnings": 45000,
+      "status": "Approved",
+      "notes": "Yesterday's completed sheet. Paid with some delay.",
+      "submittedAt": "2026-06-08T12:51:43.623Z",
+      "reviewedBy": "admin@example.com",
+      "reviewedAt": "2026-06-08T12:51:43.623Z",
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-08T12:51:43.623Z",
+      "updatedAt": "2026-06-08T12:51:43.623Z"
+    },
+    {
+      "_id": "op_seed_3",
+      "driverId": "drv_Jane",
+      "date": "2026-06-08",
+      "income": {
+        "uberPay": 30000,
+        "offlinePay": 10000,
+        "totalIncome": 40000
+      },
+      "expenses": {
+        "fuel": 10000,
+        "otherExpenses": 2000,
+        "totalExpenses": 12000
+      },
+      "cash": {
+        "cashCollected": 20000,
+        "cashDeposit": 15000,
+        "cashBefore": 0,
+        "cashInHand": 5000
+      },
+      "earnings": 28000,
+      "status": "Approved",
+      "notes": "Submitted yesterday, awaiting admin review.",
+      "submittedAt": "2026-06-08T12:51:43.623Z",
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-08T12:51:43.623Z",
+      "updatedAt": "2026-06-09T13:14:35.679Z",
+      "reviewedBy": "admin@example.com",
+      "reviewedAt": "2026-06-09T13:14:35.679Z"
+    },
+    {
+      "driverId": "drv_John",
+      "date": "2026-06-09",
+      "income": {
+        "uberPay": 90000,
+        "offlinePay": 25000,
+        "totalIncome": 115000
+      },
+      "expenses": {
+        "fuel": 5000,
+        "otherExpenses": 3000,
+        "totalExpenses": 8000
+      },
+      "cash": {
+        "cashCollected": 3000,
+        "cashDeposit": 0,
+        "cashBefore": 15000,
+        "cashInHand": 18000
+      },
+      "earnings": 107000,
+      "status": "Approved",
+      "notes": "",
+      "tenantId": "tenant_default",
+      "submittedAt": "2026-06-09T13:25:01.020Z",
+      "_id": "op_xh4vct0gp",
+      "createdAt": "2026-06-09T13:25:01.020Z",
+      "updatedAt": "2026-06-09T13:25:58.792Z",
+      "reviewedBy": "admin@example.com",
+      "reviewedAt": "2026-06-09T13:25:58.792Z"
+    }
+  ],
+  "auditLogs": [
+    {
+      "_id": "log_0tkihj4xr",
+      "userId": "user_driver_1",
+      "action": "USER_LOGIN",
+      "details": "John Doe logged in successfully",
+      "timestamp": "2026-06-09T13:50:30.634Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_lfgeyi71x",
+      "userId": "user_driver_1",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:50:18.837Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_sqwqwp23a",
+      "userId": "user_driver_1",
+      "action": "USER_LOGIN",
+      "details": "John Doe logged in successfully",
+      "timestamp": "2026-06-09T13:50:11.917Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_62c5cx8v3",
+      "userId": "user_driver_1",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:50:09.139Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_ardei5ayi",
+      "userId": "user_driver_1",
+      "action": "USER_LOGIN",
+      "details": "John Doe logged in successfully",
+      "timestamp": "2026-06-09T13:30:22.251Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_tqvrlgffq",
+      "userId": "user_admin",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:30:16.883Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_rtzefhsao",
+      "userId": "user_admin",
+      "action": "OPERATION_APPROVE",
+      "details": "Approved operational sheet op_xh4vct0gp on date 2026-06-09",
+      "timestamp": "2026-06-09T13:25:58.793Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_dc3nfwxd8",
+      "userId": "user_admin",
+      "action": "USER_LOGIN",
+      "details": "Super Admin logged in successfully",
+      "timestamp": "2026-06-09T13:25:13.530Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_lgee0kkyk",
+      "userId": "user_driver_1",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:25:09.272Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_kvf6ok0pp",
+      "userId": "user_driver_1",
+      "action": "OPERATION_CREATE",
+      "details": "Created Submitted sheet for driver drv_John on date 2026-06-09",
+      "timestamp": "2026-06-09T13:25:01.021Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_yb4hljk0g",
+      "userId": "user_driver_1",
+      "action": "USER_LOGIN",
+      "details": "John Doe logged in successfully",
+      "timestamp": "2026-06-09T13:23:46.106Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_zokhlnzt8",
+      "userId": "user_admin",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:23:19.984Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_wd8lmryjr",
+      "userId": "user_admin",
+      "action": "USER_LOGIN",
+      "details": "Super Admin logged in successfully",
+      "timestamp": "2026-06-09T13:22:39.676Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_l4cbuvmzx",
+      "userId": "system",
+      "action": "FAILED_LOGIN",
+      "details": "Failed login attempt for admin@example.com",
+      "timestamp": "2026-06-09T13:22:26.899Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_ntnq8g8fp",
+      "userId": "user_admin",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:20:10.120Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_190rs54of",
+      "userId": "user_admin",
+      "action": "USER_LOGIN",
+      "details": "Super Admin logged in successfully",
+      "timestamp": "2026-06-09T13:19:54.948Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_gwb8ylpy2",
+      "userId": "user_driver_1",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:17:25.967Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_o7vd91fgu",
+      "userId": "user_driver_1",
+      "action": "USER_LOGIN",
+      "details": "John Doe logged in successfully",
+      "timestamp": "2026-06-09T13:17:19.208Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_n3kg3zdhr",
+      "userId": "user_admin",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T13:16:47.966Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_vwcuit4fe",
+      "userId": "user_admin",
+      "action": "OPERATION_APPROVE",
+      "details": "Approved operational sheet op_seed_3 on date 2026-06-08",
+      "timestamp": "2026-06-09T13:14:35.680Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_ocvjhg03g",
+      "userId": "user_admin",
+      "action": "USER_LOGIN",
+      "details": "Super Admin logged in successfully",
+      "timestamp": "2026-06-09T13:13:31.699Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_vo88674j4",
+      "userId": "user_driver_1",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T12:59:28.854Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_wxflq6gsh",
+      "userId": "user_driver_1",
+      "action": "USER_LOGIN",
+      "details": "John Doe logged in successfully",
+      "timestamp": "2026-06-09T12:55:16.612Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_d638kdj0l",
+      "userId": "system",
+      "action": "FAILED_LOGIN",
+      "details": "Failed login attempt for driver1@example.com",
+      "timestamp": "2026-06-09T12:55:05.632Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_1xd4236yp",
+      "userId": "user_admin",
+      "action": "USER_LOGOUT",
+      "details": "User logged out",
+      "timestamp": "2026-06-09T12:54:51.056Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_os9vb0hzt",
+      "userId": "user_admin",
+      "action": "USER_LOGIN",
+      "details": "Super Admin logged in successfully",
+      "timestamp": "2026-06-09T12:53:22.716Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_ws35bioso",
+      "userId": "system",
+      "action": "FAILED_LOGIN",
+      "details": "Failed login attempt for admin@example.com",
+      "timestamp": "2026-06-09T12:53:07.063Z",
+      "tenantId": "tenant_default"
+    },
+    {
+      "_id": "log_seed_1",
+      "userId": "user_admin",
+      "action": "DATABASE_INITIALIZE",
+      "details": "Database seeded successfully with default roles",
+      "timestamp": "2026-06-09T12:51:43.623Z",
+      "tenantId": "tenant_default"
+    }
+  ],
+  "vehicles": [
+    {
+      "_id": "vh_1",
+      "driverId": "drv_John",
+      "vehicleNumber": "LAG-888-AB",
+      "vehicleType": "Sedan",
+      "model": "Toyota Corolla 2018",
+      "isActive": true,
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-09T12:51:43.623Z",
+      "updatedAt": "2026-06-09T12:51:43.623Z"
+    },
+    {
+      "_id": "vh_2",
+      "driverId": "drv_Jane",
+      "vehicleNumber": "LAG-999-CD",
+      "vehicleType": "Sedan",
+      "model": "Hyundai Elantra 2019",
+      "isActive": true,
+      "tenantId": "tenant_default",
+      "createdAt": "2026-06-09T12:51:43.623Z",
+      "updatedAt": "2026-06-09T12:51:43.623Z"
+    }
+  ],
+  "driverLocations": [],
+  "trips": []
+}

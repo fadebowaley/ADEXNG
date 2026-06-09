@@ -1,0 +1,96 @@
+import express, { Request, Response, NextFunction } from "express";
+import path from "path";
+import fs from "fs";
+import http from "http";
+import authRoutes from "./src/server/authRoutes";
+import driverRoutes from "./src/server/driverRoutes";
+import dailyOperationsRoutes from "./src/server/dailyOperationsRoutes";
+import monitoringRoutes from "./src/server/monitoringRoutes";
+import locationRoutes from "./src/server/locationRoutes";
+import tripRoutes from "./src/server/tripRoutes";
+import vehicleRoutes from "./src/server/vehicleRoutes";
+import { JsonDb } from "./src/db/jsonDb";
+
+const app = express();
+const server = http.createServer(app);
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3001;
+
+// Initialize db and seed data on launch
+try {
+  (JsonDb as any).ensureDbExists();
+  console.log("JSON Database initialised successfully.");
+} catch (e) {
+  console.error("Failed to boot JSON database:", e);
+}
+
+// Global Middlewares
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Express Custom Request Logger
+app.use((req: Request, res: Response, next: NextFunction) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
+  next();
+});
+
+// Register API Routes
+app.use("/api/auth", authRoutes);
+app.use("/api/drivers", driverRoutes);
+app.use("/api/vehicles", vehicleRoutes);
+app.use("/api/daily-operations", dailyOperationsRoutes);
+app.use("/api/monitoring", monitoringRoutes);
+
+// GPS Coordinate Tracking and Vehicle Monitoring Routes
+app.use("/locations", locationRoutes);
+app.use("/api/locations", locationRoutes);
+app.use("/trips", tripRoutes);
+app.use("/api/trips", tripRoutes);
+
+// Simple healthcheck
+app.get("/api/health", (req: Request, res: Response) => {
+  res.json({ status: "healthy", tenant: "tenant_default", time: new Date().toISOString() });
+});
+
+// Configure Frontend integration based on Mode
+const isProduction = process.env.NODE_ENV === "production";
+
+async function setupFrontend() {
+  if (!isProduction) {
+    console.log("Starting full-stack dev server using active Vite Dev middleware...");
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    // Use vite's connect instance as middleware
+    app.use(vite.middlewares);
+  } else {
+    console.log("Serving pre-compiled frontend assets from /dist...");
+    const distPath = path.join(process.cwd(), "dist");
+    
+    // Serve static files
+    app.use(express.static(distPath));
+    
+    // Provide wildcard fallback for React Router pages
+    app.get("*", (req: Request, res: Response) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+}
+
+// Global server error fallback
+app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+  console.error("Express Error Catch-All Details:", err);
+  res.status(err.status || 500).json({
+    error: err.message || "An unexpected system error occurred on the driver portal backend",
+  });
+});
+
+setupFrontend().then(() => {
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`=======================================================`);
+    console.log(`  Driver Operations PWA: http://localhost:${PORT}`);
+    console.log(`  Mode: ${isProduction ? "Production" : "Development"}`);
+    console.log(`=======================================================`);
+  });
+});

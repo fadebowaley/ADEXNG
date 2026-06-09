@@ -1,0 +1,3472 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  LayoutDashboard,
+  ReceiptText,
+  Users,
+  LineChart,
+  Lock,
+  LogOut,
+  Plus,
+  Search,
+  Menu,
+  X,
+  ChevronRight,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  FileText,
+  Filter,
+  RefreshCw,
+  SlidersHorizontal,
+  DollarSign,
+  Briefcase,
+  AlertCircle,
+  Info,
+  Layers,
+  ChevronDown,
+  UserCheck,
+  TrendingUp,
+  Download,
+  Fuel,
+  ArrowUpRight,
+  ArrowDownRight,
+  Wallet,
+  MapPin,
+  Map,
+  Play,
+  Pause,
+  Square,
+  Navigation,
+  History,
+  Car,
+  CircleDot,
+  Eye,
+  Sliders,
+  Calendar,
+  Settings,
+  User,
+  ShieldCheck,
+  Smartphone,
+  Camera,
+  Trash2,
+  Image as ImageIcon,
+  Check,
+  ChevronLeft
+} from "lucide-react";
+import { AuthState, DailyOperation, Driver, SubmissionStatus, Vehicle, Trip, ReceiptItem } from "./types";
+import { LeafletMap } from "./components/LeafletMap";
+
+interface Toast {
+  type: "success" | "error" | "info" | "warn";
+  message: string;
+  id: string;
+}
+
+export default function App() {
+  // PWA, Connectivity & Responsive Breakpoint states
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [pwaPrompt, setPwaPrompt] = useState<any>(null);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  // Rebranding Navigation States
+  const [showLogin, setShowLogin] = useState(false);
+
+  // Offline Draft Queue State
+  const [pendingSyncList, setPendingSyncList] = useState<any[]>(() => {
+    const saved = localStorage.getItem("adex_pending_sync");
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  // Auth & Session state
+  const [auth, setAuth] = useState<AuthState>(() => {
+    const saved = localStorage.getItem("drv_ops_auth");
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        return { token: null, user: null };
+      }
+    }
+    return { token: null, user: null };
+  });
+
+  // UI Navigation states (Unified Tab Index)
+  // On Mobile: maps to bottom nav tabs: 'home' | 'dailyops' | 'trips' | 'wallet' | 'profile'
+  // On Desktop: maps to sidebar tabs: 'dashboard' | 'drivers' | 'vehicles' | 'trips' | 'operations' | 'tracking' | 'reports' | 'analytics' | 'settings' | 'profile'
+  const [activeTab, setActiveTab] = useState<string>("dashboard");
+  const [mobileTab, setMobileTab] = useState<"home" | "dailyops" | "trips" | "wallet" | "profile">("home");
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  // Forms & Modal states
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [showForgotPassModal, setShowForgotPassModal] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotResult, setForgotResult] = useState("");
+
+  const [showChangePassModal, setShowChangePassModal] = useState(false);
+  const [curPassword, setCurPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [changePassLoading, setChangePassLoading] = useState(false);
+
+  // Custom confirmation modal state
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    confirmText?: string;
+    cancelText?: string;
+    isDestructive?: boolean;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
+
+  // Drivers State
+  const [showAddDriverModal, setShowAddDriverModal] = useState(false);
+  const [newDriverEmail, setNewDriverEmail] = useState("");
+  const [newDriverName, setNewDriverName] = useState("");
+  const [newDriverPhone, setNewDriverPhone] = useState("");
+  const [newDriverVehicle, setNewDriverVehicle] = useState("");
+  const [newDriverCode, setNewDriverCode] = useState("");
+  const [createDriverLoading, setCreateDriverLoading] = useState(false);
+
+  // Driver Edit State
+  const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
+  const [editDriverName, setEditDriverName] = useState("");
+  const [editDriverPhone, setEditDriverPhone] = useState("");
+  const [editDriverVehicle, setEditDriverVehicle] = useState("");
+  const [editDriverActive, setEditDriverActive] = useState(true);
+
+  // Vehicles State
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehiclesLoading, setVehiclesLoading] = useState(false);
+  const [showAddVehicleModal, setShowAddVehicleModal] = useState(false);
+  const [newVehicleNumber, setNewVehicleNumber] = useState("");
+  const [newVehicleType, setNewVehicleType] = useState("Sedan");
+  const [newVehicleModel, setNewVehicleModel] = useState("");
+  const [newVehicleDriverId, setNewVehicleDriverId] = useState("");
+  const [createVehicleLoading, setCreateVehicleLoading] = useState(false);
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [editVehicleNumber, setEditVehicleNumber] = useState("");
+  const [editVehicleType, setEditVehicleType] = useState("Sedan");
+  const [editVehicleModel, setEditVehicleModel] = useState("");
+  const [editVehicleDriverId, setEditVehicleDriverId] = useState("");
+  const [editVehicleActive, setEditVehicleActive] = useState(true);
+
+  // Daily Operations state
+  const [operations, setOperations] = useState<DailyOperation[]>([]);
+  const [opsLoading, setOpsLoading] = useState(false);
+  
+  // Dashboard indicators state
+  const [todayStats, setTodayStats] = useState({
+    date: new Date().toISOString().split("T")[0],
+    totalDrivers: 0,
+    submittedCount: 0,
+    pendingCount: 0,
+    totalIncome: 0,
+    totalExpenses: 0,
+    totalEarnings: 0,
+    totalCashInHand: 0,
+    compliancePercentage: 0,
+  });
+  const [statsLoading, setStatsLoading] = useState(false);
+
+  // Driver drop-down
+  const [availDrivers, setAvailDrivers] = useState<Driver[]>([]);
+  const [driversLoading, setDriversLoading] = useState(false);
+
+  // Selected date for filters
+  const [summaryDate, setSummaryDate] = useState(new Date().toISOString().split("T")[0]);
+
+  // Operational Wizard Form State (Mobile multi-step wizard)
+  const [currentStep, setCurrentStep] = useState<number>(1);
+  const [selectedDriverId, setSelectedDriverId] = useState("");
+  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split("T")[0]);
+  const [uberPay, setUberPay] = useState<number | "">("");
+  const [offlinePay, setOfflinePay] = useState<number | "">("");
+  const [fuel, setFuel] = useState<number | "">("");
+  const [otherExpenses, setOtherExpenses] = useState<number | "">("");
+  const [cashCollected, setCashCollected] = useState<number | "">("");
+  const [cashDeposit, setCashDeposit] = useState<number | "">("");
+  const [cashBefore, setCashBefore] = useState<number>(0);
+  const [opNotes, setOpNotes] = useState("");
+  const [isSubmittingForm, setIsSubmittingForm] = useState(false);
+
+  // Receipts multi-step state
+  const [receiptsList, setReceiptsList] = useState<ReceiptItem[]>([]);
+  const [activeReceiptCategory, setActiveReceiptCategory] = useState<string>("Fuel");
+  const [activeReceiptAmount, setActiveReceiptAmount] = useState<number | "">("");
+  const [activeReceiptPhoto, setActiveReceiptPhoto] = useState<string | null>(null);
+
+  // Review Modal State (Admin)
+  const [reviewingOp, setReviewingOp] = useState<DailyOperation | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [reviewLoading, setReviewLoading] = useState(false);
+
+  // Reports Table & Filter State
+  const [reportStartDate, setReportStartDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 30);
+    return d.toISOString().split("T")[0];
+  });
+  const [reportEndDate, setReportEndDate] = useState(new Date().toISOString().split("T")[0]);
+  const [reportStatus, setReportStatus] = useState<string>("");
+  const [reportDriverId, setReportDriverId] = useState<string>("");
+  const [reportData, setReportData] = useState<any>({
+    aggregates: { totalIncome: 0, totalExpenses: 0, totalEarnings: 0, totalCashCollected: 0, totalCashDeposited: 0, totalCashInHand: 0, recordCount: 0 },
+    driverPerformance: [],
+  });
+  const [reportsLoading, setReportsLoading] = useState(false);
+
+  // Report Grid Sorting & Search
+  const [reportsSearch, setReportsSearch] = useState("");
+  const [reportsSortKey, setReportsSortKey] = useState<string>("date");
+  const [reportsSortOrder, setReportsSortOrder] = useState<"asc" | "desc">("desc");
+  const [reportsPage, setReportsPage] = useState(1);
+  const reportsPerPage = 10;
+
+  // Search/Filters in Tables
+  const [driverSearch, setDriverSearch] = useState("");
+  const [vehicleSearch, setVehicleSearch] = useState("");
+  const [operationsStatusFilter, setOperationsStatusFilter] = useState("");
+
+  // --- GPS Location Tracking & Vehicle Monitoring states ---
+  const [gpsEnabled, setGpsEnabled] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState<"Disabled" | "Tracking" | "Denied" | "Error">("Disabled");
+  const [lastSavedGpsCoords, setLastSavedGpsCoords] = useState<{ latitude: number, longitude: number, timestamp: string } | null>(null);
+  const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
+  const [tripList, setTripList] = useState<Trip[]>([]);
+  const [tripsLoading, setTripsLoading] = useState(false);
+  const [startTripLoading, setStartTripLoading] = useState(false);
+  const [completeTripLoading, setCompleteTripLoading] = useState(false);
+  
+  // Location Map View States (Admin Only)
+  const [liveVehicles, setLiveVehicles] = useState<any[]>([]);
+  const [liveVehiclesLoading, setLiveVehiclesLoading] = useState(false);
+  const [selectedLiveVehicle, setSelectedLiveVehicle] = useState<any | null>(null);
+  const [replayDriverId, setReplayDriverId] = useState("");
+  const [replayDate, setReplayDate] = useState(new Date().toISOString().split("T")[0]);
+  const [replayHistory, setReplayHistory] = useState<any[]>([]);
+  const [replayHistoryLoading, setReplayHistoryLoading] = useState(false);
+  const [isReplaying, setIsReplaying] = useState(false);
+  const [replayIndex, setReplayIndex] = useState(0);
+
+  // Authorized Layout Design
+  const isAdmin = auth.user?.role === "Admin";
+
+  // Safe API Wrapper with default token credentials
+  const fetchApi = async (endpoint: string, options: RequestInit = {}) => {
+    const headers = {
+      "Content-Type": "application/json",
+      ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
+      ...((options.headers as any) || {}),
+    };
+
+    try {
+      const response = await fetch(endpoint, { ...options, headers });
+      const text = await response.text();
+      const data = text ? JSON.parse(text) : {};
+      if (!response.ok) {
+        throw new Error(data.error || `Request failed with status ${response.status}`);
+      }
+      return data;
+    } catch (e: any) {
+      console.error(`API Error [${endpoint}]:`, e);
+      throw e;
+    }
+  };
+
+  // Toast notifier utility
+  const showToast = (type: "success" | "error" | "info" | "warn", message: string) => {
+    const id = Math.random().toString(36).substring(2, 9);
+    setToasts((prev) => [...prev, { id, type, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  };
+
+  // Helper date formatted string
+  const getReadableTodayString = () => {
+    const options: Intl.DateTimeFormatOptions = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
+    return new Date().toLocaleDateString("en-US", options);
+  };
+
+  // PWA trigger utility
+  const triggerPwaInstall = () => {
+    if (pwaPrompt) {
+      pwaPrompt.prompt();
+      pwaPrompt.userChoice.then((choice: any) => {
+        if (choice.outcome === "accepted") {
+          showToast("success", "DriverOps app successfully installed as a homescreen PWA widget!");
+        }
+        setPwaPrompt(null);
+      });
+    }
+  };
+
+  // Stepper Preview Calculations
+  const previewIncome = (Number(uberPay) || 0) + (Number(offlinePay) || 0);
+  const previewExpenses = (Number(fuel) || 0) + (Number(otherExpenses) || 0);
+  const previewEarnings = previewIncome - previewExpenses;
+  const previewCollected = Number(cashCollected) || 0;
+  const previewDeposit = Number(cashDeposit) || 0;
+  const previewCashInHand = previewCollected - previewDeposit + cashBefore;
+
+  // Viewport resize watcher
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = window.innerWidth < 768;
+      setIsMobile(mobile);
+      if (mobile) {
+        // Map desktop tab configurations to mobile fallback tabs
+        if (activeTab === "dashboard") setMobileTab("home");
+        else if (activeTab === "operations") setMobileTab("dailyops");
+        else if (activeTab === "trips" || activeTab === "tracking") setMobileTab("trips");
+        else if (activeTab === "reports" || activeTab === "analytics") setMobileTab("wallet");
+        else if (activeTab === "profile" || activeTab === "settings") setMobileTab("profile");
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [activeTab]);
+
+  // Connectivity Listener
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      showToast("success", "Internet connection restored. Live sync active.");
+      // Auto trigger queue sync
+      syncPendingDrafts();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      showToast("warn", "Working in offline mode. Reports will cache locally.");
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      setPwaPrompt(e);
+    });
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [pendingSyncList]);
+
+  // Geolocation watch handlers
+  const lastLocationSentRef = useRef<{ latitude: number; longitude: number; time: number } | null>(null);
+  const watchGpsRef = useRef<number | null>(null);
+
+  const fetchActiveTrip = async () => {
+    if (!auth.token || auth.user?.role !== "Driver") return;
+    try {
+      const activeTrips = await fetchApi("/api/trips?status=Active");
+      if (activeTrips && activeTrips.length > 0) {
+        setActiveTrip(activeTrips[0]);
+        setGpsEnabled(true);
+      } else {
+        setActiveTrip(null);
+      }
+    } catch (e) {
+      console.error("Failed to load active driver trip", e);
+    }
+  };
+
+  const fetchTripList = async () => {
+    if (!auth.token) return;
+    try {
+      setTripsLoading(true);
+      const data = await fetchApi("/api/trips");
+      setTripList(data || []);
+    } catch (e: any) {
+      showToast("error", "Failed to retrieve trips log ledger");
+    } finally {
+      setTripsLoading(false);
+    }
+  };
+
+  const handleStartTrip = async () => {
+    if (!navigator.geolocation) {
+      showToast("error", "Your browser does not support GPS tracking services");
+      return;
+    }
+    setStartTripLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const body = {
+            startLocation: {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              address: "Lagos Hub Grid Start"
+            }
+          };
+          const res = await fetchApi("/api/trips/start", {
+            method: "POST",
+            body: JSON.stringify(body)
+          });
+          setActiveTrip(res.trip);
+          setGpsEnabled(true);
+          setGpsStatus("Tracking");
+          showToast("success", "Vehicle trip started! GPS coordinates logging active.");
+          fetchTripList();
+        } catch (err: any) {
+          showToast("error", err.message || "Failed to launch active route logging");
+        } finally {
+          setStartTripLoading(false);
+        }
+      },
+      (err) => {
+        setStartTripLoading(false);
+        showToast("error", "GPS permissions denied. Enable location services to start your trip.");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handlePauseTrip = async () => {
+    if (!activeTrip) return;
+    try {
+      const res = await fetchApi(`/api/trips/${activeTrip._id}/pause`, { method: "POST" });
+      setActiveTrip(res.trip);
+      showToast("info", "Vehicle logging trip paused.");
+      fetchTripList();
+    } catch (err: any) {
+      showToast("error", err.message || "Failed to pause active trip");
+    }
+  };
+
+  const handleResumeTrip = async () => {
+    if (!activeTrip) return;
+    try {
+      const res = await fetchApi(`/api/trips/${activeTrip._id}/resume`, { method: "POST" });
+      setActiveTrip(res.trip);
+      showToast("success", "Vehicle logging trip resumed!");
+      fetchTripList();
+    } catch (err: any) {
+      showToast("error", err.message || "Failed to resume active trip");
+    }
+  };
+
+  const handleCompleteTrip = async () => {
+    if (!activeTrip) return;
+    setCompleteTripLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const body = {
+            endLocation: {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              address: "Lagos Hub Grid Destination"
+            }
+          };
+          const res = await fetchApi(`/api/trips/${activeTrip._id}/complete`, {
+            method: "POST",
+            body: JSON.stringify(body)
+          });
+          setActiveTrip(null);
+          showToast("success", "Trip completed successfully and archived!");
+          fetchTripList();
+        } catch (err: any) {
+          showToast("error", err.message || "Failed to complete logging trip");
+        } finally {
+          setCompleteTripLoading(false);
+        }
+      },
+      async (err) => {
+        try {
+          await fetchApi(`/api/trips/${activeTrip._id}/complete`, {
+            method: "POST",
+            body: JSON.stringify({})
+          });
+          setActiveTrip(null);
+          showToast("success", "Trip completed without coordinate endpoint tracking.");
+          fetchTripList();
+        } catch (err: any) {
+          showToast("error", err.message || "Failed to complete tracking trip");
+        } finally {
+          setCompleteTripLoading(false);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const fetchLiveVehicles = async () => {
+    if (!auth.token || auth.user?.role !== "Admin") return;
+    try {
+      setLiveVehiclesLoading(true);
+      const data = await fetchApi("/api/locations/live");
+      setLiveVehicles(data || []);
+    } catch (err) {
+      console.warn("Failed retrieving active driver live tracking nodes", err);
+    } finally {
+      setLiveVehiclesLoading(false);
+    }
+  };
+
+  const fetchReplayHistory = async (driverId: string, searchDate: string) => {
+    if (!auth.token || !driverId) return;
+    try {
+      setReplayHistoryLoading(true);
+      setIsReplaying(false);
+      setReplayIndex(0);
+      const res = await fetchApi(`/api/locations/history?driverId=${driverId}&date=${searchDate}`);
+      setReplayHistory(res || []);
+      if (res && res.length > 0) {
+        showToast("success", `Found ${res.length} location trackpoints for this date!`);
+      } else {
+        showToast("info", "No historical trail trackpoints captured for this driver on selected date.");
+      }
+    } catch (err: any) {
+      showToast("error", err.message || "Failed to load historical track coordinates");
+    } finally {
+      setReplayHistoryLoading(false);
+    }
+  };
+
+  // Location tracking loop
+  useEffect(() => {
+    if (!auth.token || auth.user?.role !== "Driver" || !gpsEnabled) {
+      if (watchGpsRef.current !== null) {
+        navigator.geolocation.clearWatch(watchGpsRef.current);
+        watchGpsRef.current = null;
+      }
+      setGpsStatus("Disabled");
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setGpsStatus("Error");
+      showToast("error", "Geolocation tracking is not supported by your mobile browser.");
+      return;
+    }
+
+    setGpsStatus("Tracking");
+
+    const onLocationSuccess = async (position: GeolocationPosition) => {
+      const { latitude, longitude, accuracy, speed, heading } = position.coords;
+      const now = Date.now();
+
+      const elapsedSec = lastLocationSentRef.current 
+        ? (now - lastLocationSentRef.current.time) / 1000 
+        : 99999;
+
+      const isMoving = activeTrip !== null && activeTrip.status === "Active";
+      const threshold = isMoving ? 20 : 60;
+
+      let distanceShift = 0;
+      if (lastLocationSentRef.current) {
+        const latDiff = Math.abs(latitude - lastLocationSentRef.current.latitude);
+        const lonDiff = Math.abs(longitude - lastLocationSentRef.current.longitude);
+        distanceShift = latDiff + lonDiff;
+      }
+
+      if (!lastLocationSentRef.current || elapsedSec >= threshold || distanceShift > 0.0003) {
+        try {
+          const speedKmh = speed !== null && speed >= 0 ? speed * 3.6 : 0;
+          const payload = {
+            latitude,
+            longitude,
+            accuracy: accuracy || null,
+            speed: speedKmh,
+            heading: heading || 0,
+            activeTripId: activeTrip?._id || null,
+          };
+
+          const updateResult = await fetchApi("/api/locations/update", {
+            method: "POST",
+            body: JSON.stringify(payload)
+          });
+
+          setLastSavedGpsCoords({
+            latitude,
+            longitude,
+            timestamp: new Date().toISOString()
+          });
+
+          lastLocationSentRef.current = { latitude, longitude, time: now };
+
+          if (activeTrip && isMoving) {
+            setActiveTrip((prev: any) => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                totalDistance: updateResult.totalDistance ?? prev.totalDistance,
+              };
+            });
+          }
+        } catch (err) {
+          console.error("Location transmitter error:", err);
+        }
+      }
+    };
+
+    const onLocationError = (error: GeolocationPositionError) => {
+      console.warn("Watch tracking error:", error.code, error.message);
+      if (error.code === 1) {
+        setGpsStatus("Denied");
+        setGpsEnabled(false);
+      } else {
+        setGpsStatus("Error");
+      }
+    };
+
+    watchGpsRef.current = navigator.geolocation.watchPosition(
+      onLocationSuccess,
+      onLocationError,
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 4000,
+      }
+    );
+
+    return () => {
+      if (watchGpsRef.current !== null) {
+        navigator.geolocation.clearWatch(watchGpsRef.current);
+        watchGpsRef.current = null;
+      }
+    };
+  }, [auth.token, auth.user, gpsEnabled, activeTrip?._id, activeTrip?.status]);
+
+  // Live map polling
+  useEffect(() => {
+    if (!auth.token || auth.user?.role !== "Admin" || (isMobile ? mobileTab !== "trips" : activeTab !== "tracking")) {
+      return;
+    }
+
+    fetchLiveVehicles();
+    const timer = setInterval(() => {
+      fetchLiveVehicles();
+    }, 10000);
+
+    return () => clearInterval(timer);
+  }, [auth.token, auth.user, activeTab, mobileTab, isMobile]);
+
+  // Auth sync & loader boot
+  useEffect(() => {
+    if (auth.token) {
+      localStorage.setItem("drv_ops_auth", JSON.stringify(auth));
+      loadDashboardStats();
+      loadDrivers();
+      loadVehicles();
+      loadOperations();
+      loadReports();
+
+      if (auth.user?.role === "Driver") {
+        fetchActiveTrip();
+        fetchTripList();
+        setSelectedDriverId(auth.driverProfile?._id || "");
+      } else if (auth.user?.role === "Admin") {
+        fetchLiveVehicles();
+      }
+    } else {
+      localStorage.removeItem("drv_ops_auth");
+      setActiveTrip(null);
+      setLiveVehicles([]);
+      setGpsEnabled(false);
+      setGpsStatus("Disabled");
+    }
+  }, [auth]);
+
+  // Replay animation loop
+  useEffect(() => {
+    if (!isReplaying || replayHistory.length === 0) return;
+
+    const interval = setInterval(() => {
+      setReplayIndex((prev) => {
+        if (prev >= replayHistory.length - 1) {
+          setIsReplaying(false);
+          showToast("success", "History route animation play completed!");
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [isReplaying, replayHistory]);
+
+  // Cash-before auto lookup
+  useEffect(() => {
+    if (auth.token && selectedDriverId && selectedDate) {
+      fetchCashBefore(selectedDriverId, selectedDate);
+    }
+  }, [selectedDriverId, selectedDate, auth.token]);
+
+  // Submissions summary loader
+  const loadDashboardStats = async (dateStr: string = summaryDate) => {
+    setStatsLoading(true);
+    try {
+      const stats = await fetchApi(`/api/monitoring/today?date=${dateStr}`);
+      setTodayStats(stats);
+    } catch (err: any) {
+      console.warn("Failed retrieving analytics", err);
+    } finally {
+      setStatsLoading(false);
+    }
+  };
+
+  // Drivers List Loader
+  const loadDrivers = async () => {
+    setDriversLoading(true);
+    try {
+      const res = await fetchApi("/api/drivers?limit=100");
+      setAvailDrivers(res.drivers || []);
+    } catch (err: any) {
+      console.warn("Failed retrieving drivers list", err);
+    } finally {
+      setDriversLoading(false);
+    }
+  };
+
+  // Vehicles List Loader
+  const loadVehicles = async () => {
+    if (!auth.token) return;
+    setVehiclesLoading(true);
+    try {
+      const res = await fetchApi("/api/vehicles?limit=100");
+      setVehicles(res.vehicles || []);
+    } catch (err: any) {
+      console.warn("Failed retrieving vehicles", err);
+    } finally {
+      setVehiclesLoading(false);
+    }
+  };
+
+  // Daily operations log loader
+  const loadOperations = async () => {
+    setOpsLoading(true);
+    try {
+      const res = await fetchApi("/api/daily-operations?limit=50");
+      setOperations(res.dailyOperations || []);
+    } catch (err: any) {
+      console.warn("Operations history lookup failed", err);
+    } finally {
+      setOpsLoading(false);
+    }
+  };
+
+  // Reports summary collation
+  const loadReports = async () => {
+    setReportsLoading(true);
+    try {
+      const qs = `?startDate=${reportStartDate}&endDate=${reportEndDate}&status=${reportStatus}&driverId=${reportDriverId}`;
+      const res = await fetchApi(`/api/monitoring/summary${qs}`);
+      setReportData(res);
+    } catch (err: any) {
+      console.warn("Reports collation failed", err);
+    } finally {
+      setReportsLoading(false);
+    }
+  };
+
+  // Auto lookups for preceding day Cash
+  const fetchCashBefore = async (driverId: string, date: string) => {
+    try {
+      const res = await fetchApi(`/api/daily-operations?driverId=${driverId}`);
+      if (res.dailyOperations && res.dailyOperations.length > 0) {
+        const priorRecords = res.dailyOperations.filter((op: DailyOperation) => op.date < date);
+        if (priorRecords.length > 0) {
+          priorRecords.sort((a: any, b: any) => b.date.localeCompare(a.date));
+          setCashBefore(priorRecords[0].cash.cashInHand);
+          return;
+        }
+      }
+      setCashBefore(0);
+    } catch {
+      setCashBefore(0);
+    }
+  };
+
+  // Save/Submit Operations Logs (Rebranded Step Flow with Offline Draft Queue Support)
+  const handleSaveOperation = async (status: SubmissionStatus) => {
+    if (!selectedDriverId) {
+      showToast("error", "Please select a valid driver profile");
+      return;
+    }
+    if (!selectedDate) {
+      showToast("error", "Please configure an operating report date");
+      return;
+    }
+
+    const payload = {
+      driverId: selectedDriverId,
+      date: selectedDate,
+      uberPay: Number(uberPay || 0),
+      offlinePay: Number(offlinePay || 0),
+      fuel: Number(fuel || 0),
+      otherExpenses: Number(otherExpenses || 0),
+      cashCollected: Number(cashCollected || 0),
+      cashDeposit: Number(cashDeposit || 0),
+      notes: opNotes,
+      status: status,
+      receipts: receiptsList
+    };
+
+    // OFFLINE SUPPORT: Queue locally if network is down
+    if (!isOnline) {
+      const queuedItem = {
+        ...payload,
+        id: "local_" + Date.now().toString(),
+        createdAt: new Date().toISOString(),
+        driverName: auth.user?.name || "Driver",
+        driverCode: auth.driverProfile?.driverCode || "DRV",
+        vehicleNumber: auth.driverProfile?.vehicleNumber || "LAG"
+      };
+      
+      const newQueue = [...pendingSyncList, queuedItem];
+      setPendingSyncList(newQueue);
+      localStorage.setItem("adex_pending_sync", JSON.stringify(newQueue));
+      
+      showToast("info", "Offline mode: Draft saved locally. Tap sync icon when online.");
+      resetWizardForm();
+      if (isMobile) setMobileTab("home");
+      else setActiveTab("dashboard");
+      return;
+    }
+
+    setIsSubmittingForm(true);
+    try {
+      await fetchApi("/api/daily-operations", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      showToast("success", `Operational statement dispatched as ${status}!`);
+      resetWizardForm();
+
+      // Reload
+      loadOperations();
+      loadDashboardStats();
+      loadReports();
+
+      if (isMobile) setMobileTab("home");
+      else setActiveTab("dashboard");
+    } catch (err: any) {
+      showToast("error", err.message || "Failed to dispatch operational sheet");
+    } finally {
+      setIsSubmittingForm(false);
+    }
+  };
+
+  const resetWizardForm = () => {
+    setUberPay("");
+    setOfflinePay("");
+    setFuel("");
+    setOtherExpenses("");
+    setCashCollected("");
+    setCashDeposit("");
+    setOpNotes("");
+    setReceiptsList([]);
+    setCurrentStep(1);
+  };
+
+  // Offline Pending Sync trigger
+  const syncPendingDrafts = async () => {
+    if (!isOnline || pendingSyncList.length === 0) return;
+    showToast("info", `Syncing ${pendingSyncList.length} offline drafts with database...`);
+    
+    let successCount = 0;
+    const remainingQueue = [...pendingSyncList];
+
+    for (let i = 0; i < pendingSyncList.length; i++) {
+      const draft = pendingSyncList[i];
+      try {
+        await fetchApi("/api/daily-operations", {
+          method: "POST",
+          body: JSON.stringify({
+            driverId: draft.driverId,
+            date: draft.date,
+            uberPay: draft.uberPay,
+            offlinePay: draft.offlinePay,
+            fuel: draft.fuel,
+            otherExpenses: draft.otherExpenses,
+            cashCollected: draft.cashCollected,
+            cashDeposit: draft.cashDeposit,
+            notes: draft.notes,
+            status: draft.status,
+            receipts: draft.receipts
+          })
+        });
+        successCount++;
+        remainingQueue.shift();
+      } catch (err) {
+        console.error("Failed to sync item", draft.date, err);
+        break; // Stop syncing remaining items to maintain sequential order
+      }
+    }
+
+    setPendingSyncList(remainingQueue);
+    localStorage.setItem("adex_pending_sync", JSON.stringify(remainingQueue));
+    
+    if (successCount > 0) {
+      showToast("success", `Successfully synced ${successCount} operation sheets!`);
+      loadOperations();
+      loadDashboardStats();
+      loadReports();
+    }
+  };
+
+  // Receipt camera mock simulator (generates base64 mockup target file)
+  const triggerMockCamera = () => {
+    // Generate a simple colored SVG image representation
+    const categoriesColors: any = { Fuel: "#f59e0b", Maintenance: "#2563eb", Tolls: "#737373", Misc: "#dc2626" };
+    const color = categoriesColors[activeReceiptCategory] || "#000000";
+    const dummySvg = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100"><rect width="100%" height="100%" fill="%23f5f5f5"/><rect x="10" y="10" width="80" height="80" rx="4" fill="none" stroke="${encodeURIComponent(color)}" stroke-width="2"/><text x="50" y="45" font-family="monospace" font-size="6" font-weight="bold" text-anchor="middle" fill="%23171717">RECEIPT MOCKUP</text><text x="50" y="55" font-family="monospace" font-size="5" text-anchor="middle" fill="%23525252">${activeReceiptCategory}</text><text x="50" y="65" font-family="monospace" font-size="5" text-anchor="middle" fill="${encodeURIComponent(color)}">₦${activeReceiptAmount || 0}</text></svg>`;
+    
+    setActiveReceiptPhoto(dummySvg);
+    showToast("success", "Photo captured successfully!");
+  };
+
+  const handleAddReceipt = () => {
+    if (!activeReceiptAmount) {
+      showToast("error", "Please set the receipt cost amount first");
+      return;
+    }
+    const newReceipt: ReceiptItem = {
+      id: "rcpt_" + Math.random().toString(36).substr(2, 9),
+      category: activeReceiptCategory,
+      amount: Number(activeReceiptAmount),
+      photoUrl: activeReceiptPhoto || undefined
+    };
+    setReceiptsList([...receiptsList, newReceipt]);
+    
+    // Clear inputs
+    setActiveReceiptAmount("");
+    setActiveReceiptPhoto(null);
+    showToast("success", "Receipt added to daily list");
+  };
+
+  const handleRemoveReceipt = (id: string) => {
+    setReceiptsList(receiptsList.filter(r => r.id !== id));
+    showToast("info", "Receipt removed");
+  };
+
+  // Admin approvals
+  const handleApproveOp = async (id: string) => {
+    setReviewLoading(true);
+    try {
+      await fetchApi(`/api/daily-operations/${id}/approve`, { method: "POST" });
+      showToast("success", "Operation metrics approved and closing cash balance logged.");
+      setReviewingOp(null);
+      loadOperations();
+      loadDashboardStats();
+      loadReports();
+    } catch (err: any) {
+      showToast("error", err.message);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  // Admin rejection
+  const handleRejectOp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewingOp) return;
+    if (!rejectionReason) {
+      showToast("error", "You must write a valid correction comment");
+      return;
+    }
+
+    setReviewLoading(true);
+    try {
+      await fetchApi(`/api/daily-operations/${reviewingOp._id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ rejectionReason }),
+      });
+      showToast("warn", "Daily report rejected. Rejection notes sent to driver.");
+      setReviewingOp(null);
+      setRejectionReason("");
+      loadOperations();
+      loadDashboardStats();
+      loadReports();
+    } catch (err: any) {
+      showToast("error", err.message);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  // Auth Operations
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginEmail || !loginPassword) {
+      showToast("error", "Please provide email and password credentials");
+      return;
+    }
+
+    setLoginLoading(true);
+    try {
+      const res = await fetchApi("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      });
+
+      setAuth({
+        token: res.token,
+        user: res.user,
+        driverProfile: res.driverProfile,
+      });
+
+      showToast("success", `Welcome back to ADEXNG, ${res.user.name}!`);
+    } catch (err: any) {
+      showToast("error", err.message || "Failed to logging in");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    setConfirmModal({
+      isOpen: true,
+      title: "End Active Session",
+      message: "Are you sure you want to end your active session and sign out of ADEXNG?",
+      confirmText: "Yes, Sign Out",
+      cancelText: "Cancel",
+      isDestructive: true,
+      onConfirm: () => {
+        fetchApi("/api/auth/logout", { method: "POST" }).catch(() => {});
+        setAuth({ token: null, user: null });
+        setActiveTab("dashboard");
+        setShowLogin(false);
+        setMobileTab("home");
+        showToast("info", "Session terminated. Please authenticate to gain dashboard access.");
+      }
+    });
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotEmail) {
+      showToast("error", "Email is required");
+      return;
+    }
+
+    try {
+      const res = await fetchApi("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: forgotEmail }),
+      });
+      setForgotResult(res.message);
+      showToast("success", "Password reset request processed");
+    } catch (err: any) {
+      showToast("error", err.message || "Credential recovery failed");
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!curPassword || !newPassword) {
+      showToast("error", "Fill out both old and new credentials");
+      return;
+    }
+
+    setChangePassLoading(true);
+    try {
+      await fetchApi("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword: curPassword, newPassword }),
+      });
+      showToast("success", "Password updated successfully!");
+      setShowChangePassModal(false);
+      setCurPassword("");
+      setNewPassword("");
+    } catch (err: any) {
+      showToast("error", err.message || "Failed updating password context");
+    } finally {
+      setChangePassLoading(false);
+    }
+  };
+
+  // Drivers CRUD
+  const handleCreateDriver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDriverEmail || !newDriverName || !newDriverPhone || !newDriverVehicle || !newDriverCode) {
+      showToast("error", "Fill all required driver registration fields");
+      return;
+    }
+
+    setCreateDriverLoading(true);
+    try {
+      await fetchApi("/api/drivers", {
+        method: "POST",
+        body: JSON.stringify({
+          email: newDriverEmail,
+          fullName: newDriverName,
+          phone: newDriverPhone,
+          vehicleNumber: newDriverVehicle,
+          driverCode: newDriverCode,
+        }),
+      });
+
+      showToast("success", `Driver registration complete for ${newDriverName}`);
+      setShowAddDriverModal(false);
+      setNewDriverEmail("");
+      setNewDriverName("");
+      setNewDriverPhone("");
+      setNewDriverVehicle("");
+      setNewDriverCode("");
+      
+      loadDrivers();
+      loadDashboardStats();
+    } catch (err: any) {
+      showToast("error", err.message || "Failed driver registration");
+    } finally {
+      setCreateDriverLoading(false);
+    }
+  };
+
+  const handleUpdateDriver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDriver) return;
+
+    try {
+      await fetchApi(`/api/drivers/${editingDriver._id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          fullName: editDriverName,
+          phone: editDriverPhone,
+          vehicleNumber: editDriverVehicle,
+          isActive: editDriverActive,
+        }),
+      });
+
+      showToast("success", `Driver details updated successfully`);
+      setEditingDriver(null);
+      loadDrivers();
+    } catch (err: any) {
+      showToast("error", err.message);
+    }
+  };
+
+  const handleDeactivateDriver = async (driverId: string) => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Deactivate Driver",
+      message: "Are you sure you want to deactivate and disable this driver profile? They will not be able to access their app.",
+      confirmText: "Yes, Deactivate",
+      cancelText: "Cancel",
+      isDestructive: true,
+      onConfirm: async () => {
+        try {
+          await fetchApi(`/api/drivers/${driverId}`, { method: "DELETE" });
+          showToast("warn", "Driver account deactivated successfully");
+          loadDrivers();
+          loadDashboardStats();
+        } catch (err: any) {
+          showToast("error", err.message);
+        }
+      }
+    });
+  };
+
+  // Vehicles CRUD
+  const handleCreateVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newVehicleNumber || !newVehicleModel || !newVehicleType) {
+      showToast("error", "Please fill in plate number, model, and type");
+      return;
+    }
+    setCreateVehicleLoading(true);
+    try {
+      await fetchApi("/api/vehicles", {
+        method: "POST",
+        body: JSON.stringify({
+          vehicleNumber: newVehicleNumber,
+          vehicleType: newVehicleType,
+          model: newVehicleModel,
+          driverId: newVehicleDriverId,
+        }),
+      });
+      showToast("success", `Vehicle ${newVehicleNumber} added to fleet ledger`);
+      setShowAddVehicleModal(false);
+      setNewVehicleNumber("");
+      setNewVehicleModel("");
+      setNewVehicleDriverId("");
+      loadVehicles();
+    } catch (err: any) {
+      showToast("error", err.message || "Failed vehicle addition");
+    } finally {
+      setCreateVehicleLoading(false);
+    }
+  };
+
+  const handleUpdateVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVehicle) return;
+    try {
+      await fetchApi(`/api/vehicles/${editingVehicle._id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          vehicleNumber: editVehicleNumber,
+          vehicleType: editVehicleType,
+          model: editVehicleModel,
+          driverId: editVehicleDriverId,
+          isActive: editVehicleActive,
+        }),
+      });
+      showToast("success", `Vehicle details updated successfully`);
+      setEditingVehicle(null);
+      loadVehicles();
+    } catch (err: any) {
+      showToast("error", err.message || "Failed updating vehicle");
+    }
+  };
+
+  const handleDeactivateVehicle = async (vehicleId: string) => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Deactivate Vehicle",
+      message: "Are you sure you want to deactivate and disable this vehicle in the fleet catalog?",
+      confirmText: "Yes, Deactivate",
+      cancelText: "Cancel",
+      isDestructive: true,
+      onConfirm: async () => {
+        try {
+          await fetchApi(`/api/vehicles/${vehicleId}`, { method: "DELETE" });
+          showToast("warn", "Vehicle cataloged as inactive");
+          loadVehicles();
+        } catch (err: any) {
+          showToast("error", err.message);
+        }
+      }
+    });
+  };
+
+  // Currency Formatter
+  const formatNaira = (val: number) => {
+    return new Intl.NumberFormat("en-NG", {
+      style: "currency",
+      currency: "NGN",
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(val);
+  };
+
+  // CSV Export utility
+  const handleExportCSV = () => {
+    if (!reportData.driverPerformance || reportData.driverPerformance.length === 0) {
+      showToast("warn", "No reports data found to export.");
+      return;
+    }
+
+    let csvContent = "data:text/csv;charset=utf-8,";
+    csvContent += "Date,Driver Code,Driver Name,Plate Number,Uber Pay (NGN),Offline Pay (NGN),Expenses (NGN),Cash In Hand (NGN),Status\r\n";
+
+    operations.forEach((op: any) => {
+      const row = [
+        op.date,
+        op.driverCode || "N/A",
+        op.driverName || "N/A",
+        op.vehicleNumber || "N/A",
+        op.income.uberPay,
+        op.income.offlinePay,
+        op.expenses.totalExpenses,
+        op.cash.cashInHand,
+        op.status
+      ].join(",");
+      csvContent += row + "\r\n";
+    });
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `ADEXNG_Fleet_Report_${new Date().toISOString().split("T")[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast("success", "Operational summary CSV file generated and downloaded.");
+  };
+
+  const getStatusBadge = (status: SubmissionStatus | "Pending") => {
+    switch (status) {
+      case "Approved":
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-200">Approved</span>;
+      case "Submitted":
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">Submitted</span>;
+      case "Reviewed":
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-neutral-100 text-neutral-800 border border-neutral-200">Reviewed</span>;
+      case "Rejected":
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">Rejected</span>;
+      case "Draft":
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-neutral-50 text-neutral-500 border border-neutral-200">Draft</span>;
+      default:
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">Pending</span>;
+    }
+  };
+
+  // --- RENDER 1: PUBLIC ENTERPRISE LANDING PAGE OR LOGIN ---
+  if (!auth.token) {
+    if (showLogin) {
+      return (
+        <div className="min-h-screen bg-neutral-50 text-neutral-900 flex flex-col justify-center items-center p-6 relative">
+          <div className="absolute top-6 left-6 flex items-center gap-2.5">
+            <button
+              onClick={() => setShowLogin(false)}
+              className="adex-btn-secondary py-1.5 px-3 rounded-lg text-xs"
+            >
+              Back to Home
+            </button>
+          </div>
+
+          <div className="w-full max-w-md bg-white border border-neutral-200 rounded-xl p-8 shadow-sm">
+            <div className="text-center mb-6">
+              <div className="inline-flex items-center justify-center p-3 bg-black rounded-lg mb-3">
+                <Car className="w-6 h-6 text-white" />
+              </div>
+              <h2 className="text-2xl font-bold tracking-tight text-neutral-950 font-sans">
+                ADEXNG Sign In
+              </h2>
+              <p className="text-neutral-500 text-xs mt-1">
+                Access the transit fleet operation command console
+              </p>
+            </div>
+
+            {!showForgotPassModal ? (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="adex-label">Corporate Email</label>
+                  <input
+                    type="email"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="e.g. admin@example.com"
+                    className="adex-input"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="adex-label">Access Password</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotPassModal(true)}
+                      className="text-xs font-medium text-neutral-600 hover:text-black hover:underline"
+                    >
+                      Forgot?
+                    </button>
+                  </div>
+                  <input
+                    type="password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="adex-input"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loginLoading}
+                  className="w-full adex-btn-primary py-3 rounded-lg text-sm transition-all"
+                >
+                  {loginLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : "Authenticate Login"}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleForgotPassword} className="space-y-4">
+                <p className="text-xs text-neutral-500 leading-relaxed mb-2">
+                  Enter your registered operational email. The server will display your temporary login credential token.
+                </p>
+
+                {forgotResult && (
+                  <div className="p-3 bg-neutral-50 border border-neutral-200 rounded-lg text-xs text-neutral-800 leading-relaxed">
+                    {forgotResult}
+                  </div>
+                )}
+
+                <div>
+                  <label className="adex-label">Corporate Email</label>
+                  <input
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="driver1@example.com"
+                    className="adex-input"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotPassModal(false);
+                      setForgotResult("");
+                      setForgotEmail("");
+                    }}
+                    className="flex-1 adex-btn-secondary py-2.5 rounded-lg text-xs"
+                  >
+                    Go Back
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 adex-btn-primary py-2.5 rounded-lg text-xs"
+                  >
+                    Request Password
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Sandbox details prefilled widget */}
+            <div className="mt-6 pt-5 border-t border-neutral-100">
+              <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-2 font-mono">Demo Accounts</span>
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-neutral-600">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginEmail("admin@example.com");
+                    setLoginPassword("admin123");
+                  }}
+                  className="p-2.5 bg-neutral-50 hover:bg-neutral-100 rounded-lg border border-neutral-200 text-left transition-all"
+                >
+                  <span className="font-semibold text-neutral-900 block mb-0.5">Fleet Admin</span>
+                  admin@example.com
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginEmail("driver1@example.com");
+                    setLoginPassword("driver123");
+                  }}
+                  className="p-2.5 bg-neutral-50 hover:bg-neutral-100 rounded-lg border border-neutral-200 text-left transition-all"
+                >
+                  <span className="font-semibold text-neutral-900 block mb-0.5">Fleet Driver</span>
+                  driver1@example.com
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Default: Redesigned Beautiful Landing Page
+    return (
+      <div className="min-h-screen bg-white text-neutral-900 flex flex-col justify-between font-sans">
+        {/* Landing Page Header */}
+        <header className="max-w-7xl mx-auto w-full px-6 py-5 flex justify-between items-center border-b border-neutral-100">
+          <div className="flex items-center gap-3">
+            <img src="/adexng_logo.png" className="w-8 h-8 rounded" alt="ADEXNG Logo" />
+            <span className="text-lg font-bold tracking-tight text-neutral-950 uppercase font-mono">ADEXNG</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => {
+                setShowLogin(true);
+                setLoginEmail("admin@example.com");
+                setLoginPassword("admin123");
+              }}
+              className="text-sm font-semibold text-neutral-650 hover:text-black hidden sm:inline"
+            >
+              Demo Admin Portal
+            </button>
+            <button
+              onClick={() => setShowLogin(true)}
+              className="adex-btn-primary py-2 px-4 rounded-lg text-sm"
+            >
+              Sign In
+            </button>
+          </div>
+        </header>
+
+        {/* Hero Section */}
+        <main className="flex-1">
+          <section className="max-w-7xl mx-auto px-6 py-20 lg:py-32 grid lg:grid-cols-12 gap-12 items-center">
+            <div className="lg:col-span-7 space-y-6 text-left">
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-neutral-100 text-neutral-900 border border-neutral-200">
+                ADEXNG TRANSIT PLATFORM
+              </span>
+              <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight text-neutral-950 leading-none">
+                Manage Drivers, Trips, Cash Flow and Fleet Operations in One Place
+              </h1>
+              <p className="text-neutral-500 text-base md:text-lg leading-relaxed max-w-xl">
+                ADEXNG helps transportation operators monitor drivers, track vehicle movement, manage daily earnings, and gain real-time operational visibility.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <button
+                  onClick={() => setShowLogin(true)}
+                  className="adex-btn-primary py-3.5 px-6 rounded-lg text-sm"
+                >
+                  Get Started
+                </button>
+                <button
+                  onClick={() => {
+                    setShowLogin(true);
+                    setLoginEmail("admin@example.com");
+                    setLoginPassword("admin123");
+                  }}
+                  className="adex-btn-secondary py-3.5 px-6 rounded-lg text-sm"
+                >
+                  View Dashboard Demo
+                </button>
+              </div>
+            </div>
+
+            {/* Mockup screen */}
+            <div className="lg:col-span-5 bg-neutral-900 text-neutral-300 p-6 rounded-xl border border-neutral-800 shadow-xl space-y-4">
+              <div className="flex justify-between items-center pb-3 border-b border-neutral-800">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 bg-red-500 rounded-full"></span>
+                  <span className="w-3 h-3 bg-yellow-500 rounded-full"></span>
+                  <span className="w-3 h-3 bg-green-500 rounded-full"></span>
+                </div>
+                <span className="text-[10px] font-mono text-neutral-500">adexng.com/ops-manager</span>
+              </div>
+              <div className="space-y-3">
+                <div className="p-3.5 bg-neutral-950 border border-neutral-800 rounded-lg">
+                  <div className="flex justify-between text-xs text-neutral-500 mb-1">
+                    <span>Active Fleet Tracking</span>
+                    <span className="text-green-500 font-bold font-mono">LIVE</span>
+                  </div>
+                  <div className="text-xl font-bold font-mono text-white">12 Drivers Online</div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-3 bg-neutral-950 border border-neutral-800 rounded-lg text-xs">
+                    <span className="text-neutral-500 block mb-0.5">Today's Earnings</span>
+                    <span className="font-bold text-white font-mono">₦245,000</span>
+                  </div>
+                  <div className="p-3 bg-neutral-950 border border-neutral-800 rounded-lg text-xs">
+                    <span className="text-neutral-500 block mb-0.5">Compliance Rate</span>
+                    <span className="font-bold text-green-500 font-mono">94.8%</span>
+                  </div>
+                </div>
+                {/* SVG mock map trace */}
+                <div className="h-32 bg-neutral-950 border border-neutral-800 rounded-lg relative overflow-hidden flex items-center justify-center">
+                  <div className="absolute inset-0 opacity-20 bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:16px_16px]"></div>
+                  <svg className="w-full h-full px-4" viewBox="0 0 100 50">
+                    <path d="M10 40 Q 30 10, 50 30 T 90 20" fill="none" stroke="#ffffff" strokeWidth="2" strokeDasharray="3, 3" />
+                    <circle cx="10" cy="40" r="3" fill="#16a34a" />
+                    <circle cx="90" cy="20" r="3" fill="#dc2626" />
+                    <path d="M50 30 L55 20 L45 20 Z" fill="#2563eb" transform="rotate(25, 50, 30)" />
+                  </svg>
+                  <span className="absolute bottom-2 left-2 text-[9px] font-mono bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded text-neutral-400">Map GPS Trace Simulator</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Features Grid */}
+          <section className="bg-neutral-50 border-t border-b border-neutral-100 py-20">
+            <div className="max-w-7xl mx-auto px-6">
+              <div className="text-center max-w-xl mx-auto mb-16 space-y-3">
+                <h2 className="text-3xl font-bold tracking-tight text-neutral-950">
+                  Comprehensive Fleet Operations Center
+                </h2>
+                <p className="text-neutral-500 text-sm">
+                  Powerful modules engineered to control logistics, driver reports, and cash positions without complexity.
+                </p>
+              </div>
+
+              <div className="grid md:grid-cols-3 gap-8">
+                <div className="bg-white border border-neutral-200 p-6 rounded-xl space-y-3">
+                  <div className="w-10 h-10 bg-neutral-100 rounded-lg flex items-center justify-center">
+                    <MapPin className="w-5 h-5 text-black" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-neutral-950">GPS Route Tracking</h3>
+                  <p className="text-neutral-500 text-xs leading-relaxed">
+                    Live telemetry tracking of active vehicles, route tracing logs, and replay tools mapped directly on real-time map grids.
+                  </p>
+                </div>
+                <div className="bg-white border border-neutral-200 p-6 rounded-xl space-y-3">
+                  <div className="w-10 h-10 bg-neutral-100 rounded-lg flex items-center justify-center">
+                    <DollarSign className="w-5 h-5 text-black" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-neutral-950">Cash Management</h3>
+                  <p className="text-neutral-500 text-xs leading-relaxed">
+                    Account for every Naira. Seamless daily earnings reporting, bank deposits verification, and previous balance calculations.
+                  </p>
+                </div>
+                <div className="bg-white border border-neutral-200 p-6 rounded-xl space-y-3">
+                  <div className="w-10 h-10 bg-neutral-100 rounded-lg flex items-center justify-center">
+                    <FileText className="w-5 h-5 text-black" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-neutral-950">Reporting & Analytics</h3>
+                  <p className="text-neutral-500 text-xs leading-relaxed">
+                    Export operations data cleanly, trace driver performance indices, and review automated compliance metrics instantly.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* CTA Section */}
+          <section className="max-w-7xl mx-auto px-6 py-20 text-center space-y-6">
+            <h2 className="text-3xl md:text-4xl font-bold text-neutral-950">
+              Ready to scale your transit operations?
+            </h2>
+            <p className="text-neutral-500 text-sm max-w-md mx-auto">
+              Equip your coordinators and drivers with ADEXNG today and gain complete control over your mobility business.
+            </p>
+            <div>
+              <button
+                onClick={() => setShowLogin(true)}
+                className="adex-btn-primary py-3 px-8 rounded-lg text-sm"
+              >
+                Sign In to Console
+              </button>
+            </div>
+          </section>
+        </main>
+
+        {/* Footer */}
+        <footer className="border-t border-neutral-100 bg-neutral-50 py-8 text-center text-xs text-neutral-400">
+          <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <p>&copy; {new Date().getFullYear()} ADEXNG TRANSIT SERVICES LIMITED. All rights reserved.</p>
+            <p className="text-[10px] text-neutral-450 uppercase font-mono">Lagos Single-Tenant Node</p>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
+  // --- RENDER 2: AUTHENTICATED SYSTEM PORTAL (Mobile vs Desktop Layouts) ---
+  if (isMobile) {
+    // -------------------------------------------------------------
+    // MOBILE PWA NATIVE EXPERIENCE
+    // -------------------------------------------------------------
+    return (
+      <div className="min-h-screen bg-neutral-50 text-neutral-900 flex flex-col justify-between font-sans">
+        
+        {/* Mobile Header Bar */}
+        <header className="bg-black text-white px-4 py-3 flex items-center justify-between sticky top-0 z-40 shadow-sm">
+          <div className="flex items-center gap-2">
+            <img src="/adexng_logo.png" className="w-6 h-6 rounded invert" alt="ADEXNG Logo" />
+            <span className="font-mono text-sm font-bold uppercase tracking-wider">ADEXNG</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {/* Sync status button indicator */}
+            {pendingSyncList.length > 0 && (
+              <button
+                onClick={syncPendingDrafts}
+                className="p-1 bg-amber-500 hover:bg-amber-400 rounded-full text-black relative flex items-center justify-center animate-pulse"
+                title="Sync Pending Sheets"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span className="absolute -top-1.5 -right-1.5 bg-black text-white font-mono text-[8px] font-black rounded-full w-3.5 h-3.5 flex items-center justify-center border border-white">
+                  {pendingSyncList.length}
+                </span>
+              </button>
+            )}
+
+            {!isOnline && (
+              <span className="p-1 bg-neutral-700 rounded-full text-amber-500" title="Offline Mode">
+                <AlertCircle className="w-4 h-4" />
+              </span>
+            )}
+
+            {/* Avatar shortcut */}
+            <div
+              onClick={() => setMobileTab("profile")}
+              className="w-7 h-7 rounded-full bg-neutral-800 text-white border border-neutral-700 flex items-center justify-center text-xs font-bold uppercase cursor-pointer"
+            >
+              {auth.user?.name.slice(0, 2)}
+            </div>
+          </div>
+        </header>
+
+        {/* Dynamic Mobile View Body */}
+        <main className="flex-1 p-4 pb-20 overflow-y-auto">
+          {/* OFFLINE STATUS HEADER BANNER */}
+          {!isOnline && (
+            <div className="mb-4 p-2.5 bg-amber-500 text-black rounded-lg text-[10px] font-bold flex items-center gap-1.5 shadow-sm leading-tight">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 animate-bounce" />
+              Offline mode active. Draft inputs will save locally to queue and sync once online.
+            </div>
+          )}
+
+          {/* MOBILE TAB: HOME (Driver/Admin Dashboard Command Center) */}
+          {mobileTab === "home" && (
+            <div className="space-y-4 animate-fade-in">
+              {/* Driver greeting */}
+              <div className="flex justify-between items-center">
+                <div>
+                  <h3 className="text-lg font-bold text-neutral-900">Hello, {auth.user?.name}</h3>
+                  <span className="text-[10px] font-mono text-neutral-500 uppercase block mt-0.5">{getReadableTodayString()}</span>
+                </div>
+                {auth.driverProfile && (
+                  <span className="px-2 py-0.5 bg-neutral-100 border border-neutral-200 rounded text-[9px] font-mono uppercase font-bold text-neutral-600">
+                    {auth.driverProfile.driverCode}
+                  </span>
+                )}
+              </div>
+
+              {/* Status Compliance overview */}
+              <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-3">
+                <div className="flex justify-between items-center text-xs border-b border-neutral-50 pb-2">
+                  <span className="text-neutral-500 font-medium">Compliance target</span>
+                  <span className="font-mono font-bold text-neutral-950">{todayStats.compliancePercentage}%</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="flex-1 bg-neutral-100 rounded-full h-2">
+                    <div className="bg-black h-2 rounded-full" style={{ width: `${todayStats.compliancePercentage}%` }}></div>
+                  </div>
+                  <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Daily Target</span>
+                </div>
+              </div>
+
+              {/* Earnings & Pocket Cash stats grid */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl flex flex-col justify-between h-20 shadow-xs">
+                  <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-wider">Today's Earnings</span>
+                  <span className="text-base font-extrabold font-mono text-neutral-950">{formatNaira(todayStats.totalIncome - todayStats.totalExpenses)}</span>
+                </div>
+                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl flex flex-col justify-between h-20 shadow-xs">
+                  <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-wider">Cash in Pocket</span>
+                  <span className="text-base font-extrabold font-mono text-neutral-950">{formatNaira(todayStats.totalCashInHand)}</span>
+                </div>
+              </div>
+
+              {/* Active Trip Info card */}
+              <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs flex justify-between items-center">
+                <div className="space-y-1">
+                  <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-wider block">Assigned Vehicle</span>
+                  <span className="text-xs font-bold text-neutral-950 font-mono">{auth.driverProfile?.vehicleNumber || "N/A"}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-wider block">Trip Logging</span>
+                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold mt-1 ${activeTrip ? "bg-green-50 text-green-700" : "bg-neutral-100 text-neutral-500"}`}>
+                    {activeTrip ? "Active Shift" : "Idle"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Primary action CTA button */}
+              <button
+                onClick={() => { setMobileTab("dailyops"); setCurrentStep(1); }}
+                className="w-full adex-btn-primary adex-touch-target text-xs gap-1.5 shadow-sm mt-2"
+              >
+                <Plus className="w-4 h-4" /> Submit Daily Operations
+              </button>
+
+              {/* DRIVER STATEMENTS HISTORY LIST CARD (Fallback from Table) */}
+              <div className="space-y-3 pt-3">
+                <h4 className="text-xs font-bold text-neutral-400 uppercase tracking-wider font-mono">Today's Operations Log</h4>
+                <div className="space-y-2">
+                  {operations.slice(0, 5).map((op: any) => (
+                    <div key={op._id} className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs space-y-2.5">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="font-bold font-mono text-neutral-950">{op.date}</span>
+                        {getStatusBadge(op.status)}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[10px] text-neutral-500 border-t border-neutral-50 pt-2 font-mono">
+                        <div>
+                          <span className="block text-[8px] text-neutral-400 font-sans uppercase">Earnings</span>
+                          <span className="font-bold text-neutral-850">{formatNaira(op.earnings)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[8px] text-neutral-400 font-sans uppercase">Expenses</span>
+                          <span>{formatNaira(op.expenses.totalExpenses)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[8px] text-neutral-400 font-sans uppercase">Cash pocket</span>
+                          <span className="font-bold text-neutral-850">{formatNaira(op.cash.cashInHand)}</span>
+                        </div>
+                      </div>
+                      {op.notes && (
+                        <p className="text-[10px] italic text-neutral-600 border-t border-neutral-50 pt-1.5">"{op.notes}"</p>
+                      )}
+
+                      {/* Admin Quick Review Card shortcuts */}
+                      {isAdmin && op.status === "Submitted" && (
+                        <div className="flex gap-2 pt-2 border-t border-neutral-50 justify-end">
+                          <button
+                            onClick={() => handleApproveOp(op._id)}
+                            className="bg-black text-white px-3 py-1.5 rounded-lg text-[10px] font-bold"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            onClick={() => setReviewingOp(op)}
+                            className="bg-red-50 text-red-600 px-3 py-1.5 rounded-lg text-[10px] font-bold"
+                          >
+                            Review Details
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {operations.length === 0 && (
+                    <p className="text-xs text-neutral-400 text-center py-6">No operations logged.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MOBILE TAB: DAILY OPS WIZARD (Step-by-Step submission) */}
+          {mobileTab === "dailyops" && (
+            <div className="bg-white border border-neutral-200 p-5 rounded-xl shadow-xs space-y-4 animate-fade-in">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider font-mono">Report Wizard Step {currentStep} of 6</span>
+                <button onClick={() => { resetWizardForm(); setMobileTab("home"); }} className="p-1 hover:bg-neutral-100 rounded">
+                  <X className="w-4.5 h-4.5 text-neutral-450" />
+                </button>
+              </div>
+
+              {/* Progress Ring indicator */}
+              <div className="w-full bg-neutral-100 h-1.5 rounded-full overflow-hidden">
+                <div className="bg-black h-full transition-all duration-300" style={{ width: `${(currentStep / 6) * 100}%` }}></div>
+              </div>
+
+              <div className="min-h-[220px] flex flex-col justify-between">
+                
+                {/* STEP 1: INCOME LEDGER */}
+                {currentStep === 1 && (
+                  <div className="space-y-4 step-transition">
+                    <div>
+                      <h3 className="text-base font-bold text-neutral-950">Record shift income</h3>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">Input online pay stats and physical cash fares collected.</p>
+                    </div>
+                    <div>
+                      <label className="adex-label">Uber Online Pay (₦)</label>
+                      <input
+                        type="number"
+                        placeholder="0"
+                        value={uberPay}
+                        onChange={(e) => setUberPay(e.target.value === "" ? "" : Number(e.target.value))}
+                        className="adex-input font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="adex-label">Offline Trips Cash (₦)</label>
+                      <input
+                        type="number"
+                        placeholder="0"
+                        value={offlinePay}
+                        onChange={(e) => setOfflinePay(e.target.value === "" ? "" : Number(e.target.value))}
+                        className="adex-input font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 2: EXPENSES LEDGER */}
+                {currentStep === 2 && (
+                  <div className="space-y-4 step-transition">
+                    <div>
+                      <h3 className="text-base font-bold text-neutral-950">Record shift expenses</h3>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">Input petrol fuel expenditures and miscellaneous log values.</p>
+                    </div>
+                    <div>
+                      <label className="adex-label">Petrol / Fuel Cost (₦)</label>
+                      <input
+                        type="number"
+                        placeholder="0"
+                        value={fuel}
+                        onChange={(e) => setFuel(e.target.value === "" ? "" : Number(e.target.value))}
+                        className="adex-input font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="adex-label">Other/Misc Expenses (₦)</label>
+                      <input
+                        type="number"
+                        placeholder="0"
+                        value={otherExpenses}
+                        onChange={(e) => setOtherExpenses(e.target.value === "" ? "" : Number(e.target.value))}
+                        className="adex-input font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 3: PHYSICAL CASH POSITION */}
+                {currentStep === 3 && (
+                  <div className="space-y-4 step-transition">
+                    <div>
+                      <h3 className="text-base font-bold text-neutral-950">Physical cash flow</h3>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">Input total cash collected and bank deposit values.</p>
+                    </div>
+                    <div>
+                      <label className="adex-label">Total Cash Collected (₦)</label>
+                      <input
+                        type="number"
+                        placeholder="0"
+                        value={cashCollected}
+                        onChange={(e) => setCashCollected(e.target.value === "" ? "" : Number(e.target.value))}
+                        className="adex-input font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="adex-label">Bank Deposit Made (₦)</label>
+                      <input
+                        type="number"
+                        placeholder="0"
+                        value={cashDeposit}
+                        onChange={(e) => setCashDeposit(e.target.value === "" ? "" : Number(e.target.value))}
+                        className="adex-input font-mono"
+                      />
+                    </div>
+                    <div className="bg-neutral-50 p-3 rounded-lg border border-neutral-200">
+                      <span className="adex-label text-[10px] block mb-0.5">Brought Forward Cash Balance</span>
+                      <span className="text-sm font-bold text-neutral-850 font-mono">{formatNaira(cashBefore)}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 4: RECEIPTS MULTI-UPLOAD EXP */}
+                {currentStep === 4 && (
+                  <div className="space-y-4 step-transition">
+                    <div>
+                      <h3 className="text-base font-bold text-neutral-950">Receipt photos upload</h3>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">Capture or upload receipt photos to verify shift expenses.</p>
+                    </div>
+
+                    <div className="p-3.5 bg-neutral-50 border border-neutral-200 rounded-lg space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="adex-label text-[10px]">Category</label>
+                          <select
+                            value={activeReceiptCategory}
+                            onChange={(e) => setActiveReceiptCategory(e.target.value)}
+                            className="adex-input text-xs"
+                          >
+                            <option value="Fuel">Fuel</option>
+                            <option value="Maintenance">Maintenance</option>
+                            <option value="Tolls">Tolls</option>
+                            <option value="Misc">Misc</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="adex-label text-[10px]">Amount (₦)</label>
+                          <input
+                            type="number"
+                            placeholder="0"
+                            value={activeReceiptAmount}
+                            onChange={(e) => setActiveReceiptAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                            className="adex-input text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Touch Friendly Camera Actions */}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={triggerMockCamera}
+                          className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px]"
+                        >
+                          <Camera className="w-4 h-4 text-neutral-600" /> Take Photo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveReceiptPhoto("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='%23fafafa'/><text x='50' y='55' text-anchor='middle' font-size='6'>GALLERY IMAGE</text></svg>");
+                            showToast("success", "Selected from Gallery!");
+                          }}
+                          className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px]"
+                        >
+                          <ImageIcon className="w-4 h-4 text-neutral-600" /> Choose Gallery
+                        </button>
+                      </div>
+
+                      {activeReceiptPhoto && (
+                        <div className="flex items-center gap-3 bg-neutral-100 p-2.5 rounded-lg border border-neutral-200">
+                          <img src={activeReceiptPhoto} className="w-12 h-12 rounded object-cover" alt="Capture Thumbnail" />
+                          <div className="flex-1 text-[10px] text-neutral-650">
+                            Photo attached successfully. Click "Add Receipt" to log.
+                          </div>
+                          <button type="button" onClick={() => setActiveReceiptPhoto(null)} className="text-red-500 p-1 hover:bg-neutral-200 rounded">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleAddReceipt}
+                        className="w-full adex-btn-primary py-2 text-xs"
+                      >
+                        Add Receipt to List
+                      </button>
+                    </div>
+
+                    {/* Receipts List */}
+                    {receiptsList.length > 0 && (
+                      <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
+                        <span className="text-[9px] font-bold text-neutral-450 uppercase block font-mono">Logged Receipts ({receiptsList.length})</span>
+                        {receiptsList.map((r) => (
+                          <div key={r.id} className="flex justify-between items-center p-2 bg-neutral-50 border border-neutral-150 rounded-lg text-xs font-mono">
+                            <div className="flex items-center gap-2">
+                              {r.photoUrl && <img src={r.photoUrl} className="w-6 h-6 rounded border border-neutral-300" />}
+                              <span>{r.category}: <b>{formatNaira(r.amount)}</b></span>
+                            </div>
+                            <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-500">
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* STEP 5: REVIEW STATEMENT SUMMARY */}
+                {currentStep === 5 && (
+                  <div className="space-y-4 step-transition">
+                    <div>
+                      <h3 className="text-base font-bold text-neutral-950">Review summary</h3>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">Please verify all calculations prior to submission.</p>
+                    </div>
+
+                    <div className="bg-neutral-950 text-neutral-200 p-4 rounded-lg space-y-2 text-xs font-mono">
+                      <div className="flex justify-between">
+                        <span>Total Income:</span>
+                        <span>{formatNaira(previewIncome)}</span>
+                      </div>
+                      <div className="flex justify-between text-neutral-400">
+                        <span>Expenses (Total):</span>
+                        <span>-{formatNaira(previewExpenses)}</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5">
+                        <span>Net Earnings:</span>
+                        <span className={previewEarnings >= 0 ? "text-green-400" : "text-red-400"}>{formatNaira(previewEarnings)}</span>
+                      </div>
+                      <div className="flex justify-between text-neutral-400">
+                        <span>Cash Collected:</span>
+                        <span>{formatNaira(previewCollected)}</span>
+                      </div>
+                      <div className="flex justify-between text-neutral-400">
+                        <span>Bank Deposit dropped:</span>
+                        <span>-{formatNaira(previewDeposit)}</span>
+                      </div>
+                      <div className="flex justify-between text-neutral-400">
+                        <span>Brought Forward:</span>
+                        <span>+{formatNaira(cashBefore)}</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5 text-sm">
+                        <span>Closing Cash Pocket:</span>
+                        <span>{formatNaira(previewCashInHand)}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 6: COMMENTS & FINALIZE SUBMISSION */}
+                {currentStep === 6 && (
+                  <div className="space-y-4 step-transition">
+                    <div>
+                      <h3 className="text-base font-bold text-neutral-950">Add notes & submit</h3>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">Optional notes regarding mechanical health, route delays, etc.</p>
+                    </div>
+                    <div>
+                      <label className="adex-label">Operator Notes</label>
+                      <textarea
+                        rows={3}
+                        placeholder="Write down any notes for fleet coordinators..."
+                        value={opNotes}
+                        onChange={(e) => setOpNotes(e.target.value)}
+                        className="adex-input text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Next / Back navigation buttons */}
+                <div className="flex gap-2 pt-4 border-t border-neutral-100 mt-6">
+                  {currentStep > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStep(prev => prev - 1)}
+                      className="flex-1 adex-btn-secondary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
+                    >
+                      <ChevronLeft className="w-4 h-4" /> Back
+                    </button>
+                  )}
+                  {currentStep < 6 ? (
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStep(prev => prev + 1)}
+                      className="flex-1 adex-btn-primary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
+                    >
+                      Continue <ChevronRight className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveOperation("Submitted")}
+                      disabled={isSubmittingForm}
+                      className="flex-1 bg-black text-white hover:bg-neutral-900 rounded-lg font-semibold py-3 text-xs flex items-center justify-center gap-1 min-h-[46px] cursor-pointer"
+                    >
+                      {isSubmittingForm ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Submit Operation Sheet
+                    </button>
+                  )}
+                </div>
+
+              </div>
+            </div>
+          )}
+
+          {/* MOBILE TAB: TRIPS (Route tracking control console) */}
+          {mobileTab === "trips" && (
+            <div className="space-y-4 animate-fade-in">
+              <div>
+                <h3 className="text-lg font-bold text-neutral-900">Driver Shift Tracking</h3>
+                <p className="text-neutral-500 text-xs mt-0.5">Control live shifts and tracking sensors</p>
+              </div>
+
+              {/* Simplified Trip controls panel */}
+              <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-4">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-neutral-500 font-semibold uppercase">Assigned vehicle: <b>{auth.driverProfile?.vehicleNumber || "N/A"}</b></span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-50 text-green-700 border border-green-200">
+                    <CircleDot className="w-3 h-3 animate-pulse" /> {gpsStatus}
+                  </span>
+                </div>
+
+                {activeTrip ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3 bg-neutral-50 p-3.5 rounded-lg border border-neutral-150 text-center font-mono">
+                      <div>
+                        <span className="text-[9px] text-neutral-400 block uppercase font-sans">Trip Distance</span>
+                        <span className="text-lg font-bold text-neutral-950 font-mono">{(activeTrip.totalDistance || 0).toFixed(2)} KM</span>
+                      </div>
+                      <div>
+                        <span className="text-[9px] text-neutral-400 block uppercase font-sans">Start Clock</span>
+                        <span className="text-sm font-bold text-neutral-850">{new Date(activeTrip.startTime).toLocaleTimeString()}</span>
+                      </div>
+                    </div>
+                    
+                    <div className="flex gap-2">
+                      {activeTrip.status === "Active" ? (
+                        <button
+                          onClick={handlePauseTrip}
+                          className="flex-1 adex-btn-secondary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
+                        >
+                          <Pause className="w-4 h-4" /> Pause Shift
+                        </button>
+                      ) : (
+                        <button
+                          onClick={handleResumeTrip}
+                          className="flex-1 adex-btn-primary py-3 text-xs flex items-center justify-center gap-1 min-h-[46px]"
+                        >
+                          <Play className="w-4 h-4" /> Resume Shift
+                        </button>
+                      )}
+                      <button
+                        onClick={handleCompleteTrip}
+                        disabled={completeTripLoading}
+                        className="flex-1 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold py-3 text-xs flex items-center justify-center gap-1 min-h-[46px] cursor-pointer"
+                      >
+                        {completeTripLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Square className="w-4 h-4" />} End Shift
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-5 space-y-3">
+                    <p className="text-xs text-neutral-500 max-w-[240px] mx-auto leading-relaxed">
+                      Initialize location telemetry trackers before beginning transit operations.
+                    </p>
+                    <button
+                      onClick={handleStartTrip}
+                      disabled={startTripLoading}
+                      className="adex-btn-primary py-3 px-6 text-xs flex items-center gap-1.5 mx-auto min-h-[46px]"
+                    >
+                      {startTripLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Start New Shift
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Simplified Trips history log cards */}
+              <div className="space-y-3 pt-2">
+                <span className="text-xs font-bold text-neutral-400 uppercase tracking-wider block font-mono">Completed shift trips</span>
+                <div className="space-y-2">
+                  {tripList.map((t) => (
+                    <div key={t._id} className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs space-y-2 font-mono text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-neutral-500 font-semibold font-sans">Date: {new Date(t.startTime).toLocaleDateString()}</span>
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-neutral-100 text-neutral-700">{t.status}</span>
+                      </div>
+                      <div className="flex justify-between border-t border-neutral-50 pt-2 text-[10px]">
+                        <span>Odometer: <b>{(t.totalDistance || 0).toFixed(2)} KM</b></span>
+                        <span>Duration: <b>{Math.round((t.duration || 0) / 60)} Mins</b></span>
+                      </div>
+                    </div>
+                  ))}
+                  {tripList.length === 0 && (
+                    <p className="text-xs text-neutral-400 text-center py-6">No completed trips in log.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MOBILE TAB: WALLET & CASH FLOW */}
+          {mobileTab === "wallet" && (
+            <div className="space-y-4 animate-fade-in">
+              <div>
+                <h3 className="text-lg font-bold text-neutral-900">Wallet & Cash Flow</h3>
+                <p className="text-neutral-500 text-xs mt-0.5">Review your closing cash pocket and deposits</p>
+              </div>
+
+              {/* Cash positions card list */}
+              <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-3 text-xs font-mono">
+                <div className="flex justify-between items-center py-1.5 border-b border-neutral-50">
+                  <span className="text-neutral-500 font-sans">Brought Forward Cash Balance:</span>
+                  <span className="font-bold text-neutral-900">{formatNaira(cashBefore)}</span>
+                </div>
+                <div className="flex justify-between items-center py-1.5 border-b border-neutral-50">
+                  <span className="text-neutral-500 font-sans">Trips Offline Cash collected:</span>
+                  <span className="font-bold text-neutral-900">{formatNaira(todayStats.totalIncome)}</span>
+                </div>
+                <div className="flex justify-between items-center py-1.5 border-b border-neutral-50 text-red-650">
+                  <span className="font-sans">Minus Bank Deposits dropped:</span>
+                  <span className="font-bold">-{formatNaira(todayStats.totalExpenses)}</span>
+                </div>
+                <div className="flex justify-between items-center py-2 border-t border-neutral-150 text-sm font-bold text-black pt-2">
+                  <span className="font-sans">Closing Cash Pocket Balance:</span>
+                  <span>{formatNaira(todayStats.totalCashInHand)}</span>
+                </div>
+              </div>
+
+              {/* Dynamic pending upload sync card queue */}
+              {pendingSyncList.length > 0 && (
+                <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-xl space-y-3 animate-pulse">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-amber-800 uppercase tracking-wider block font-mono">Offline Pending Sync Log ({pendingSyncList.length})</span>
+                    <button
+                      onClick={syncPendingDrafts}
+                      disabled={!isOnline}
+                      className="bg-black text-white px-2.5 py-1 rounded text-[10px] font-bold disabled:opacity-40"
+                    >
+                      Sync Now
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {pendingSyncList.map((item) => (
+                      <div key={item.id} className="text-[10px] font-mono text-amber-900 flex justify-between">
+                        <span>Date: {item.date}</span>
+                        <span>Pocket cash: {formatNaira(item.cashCollected - item.cashDeposit + cashBefore)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* MOBILE TAB: PROFILE */}
+          {mobileTab === "profile" && (
+            <div className="space-y-4 animate-fade-in">
+              <div>
+                <h3 className="text-lg font-bold text-neutral-900">Profile & Settings</h3>
+                <p className="text-neutral-500 text-xs mt-0.5">Transit employee profile metadata and settings</p>
+              </div>
+
+              {/* Info details */}
+              <div className="bg-white border border-neutral-200 p-5 rounded-xl shadow-xs space-y-4">
+                <div className="flex items-center gap-3 pb-3 border-b border-neutral-100">
+                  <div className="w-10 h-10 bg-black text-white text-xs font-bold rounded-lg flex items-center justify-center uppercase">
+                    {auth.user?.name.slice(0, 2)}
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-neutral-950 text-sm leading-none">{auth.user?.name}</h4>
+                    <span className="text-[9px] font-mono text-neutral-400 uppercase tracking-widest mt-1 block">Role: {auth.user?.role}</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex justify-between py-1 border-b border-neutral-50">
+                    <span className="text-neutral-500">Corporate Email:</span>
+                    <span className="font-semibold text-neutral-900">{auth.user?.email}</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-neutral-50">
+                    <span className="text-neutral-500">Phone Number:</span>
+                    <span className="font-semibold text-neutral-900">{auth.user?.phone || "N/A"}</span>
+                  </div>
+                  {auth.driverProfile && (
+                    <>
+                      <div className="flex justify-between py-1 border-b border-neutral-50">
+                        <span className="text-neutral-500">Driver Code:</span>
+                        <span className="font-mono text-neutral-950">{auth.driverProfile.driverCode}</span>
+                      </div>
+                      <div className="flex justify-between py-1 border-b border-neutral-50">
+                        <span className="text-neutral-500">Assigned Plate:</span>
+                        <span className="font-mono text-neutral-950">{auth.driverProfile.vehicleNumber}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* General options */}
+              <div className="bg-white border border-neutral-200 rounded-xl shadow-xs overflow-hidden divide-y divide-neutral-100">
+                <button
+                  onClick={() => setShowChangePassModal(true)}
+                  className="w-full text-left p-4 hover:bg-neutral-50 text-xs font-semibold text-neutral-750 flex items-center gap-2"
+                >
+                  <Lock className="w-4 h-4 text-neutral-500" /> Update Access Password Key
+                </button>
+                {pwaPrompt && (
+                  <button
+                    onClick={triggerPwaInstall}
+                    className="w-full text-left p-4 hover:bg-neutral-50 text-xs font-semibold text-neutral-750 flex items-center gap-2"
+                  >
+                    <Smartphone className="w-4 h-4 text-neutral-500" /> Install Native System PWA
+                  </button>
+                )}
+                <button
+                  onClick={handleLogout}
+                  className="w-full text-left p-4 hover:bg-neutral-50 text-xs font-semibold text-red-600 flex items-center gap-2"
+                >
+                  <LogOut className="w-4 h-4 text-red-500" /> Exit active session
+                </button>
+              </div>
+
+              {/* PWA Change Password Dialog Modal */}
+              {showChangePassModal && (
+                <div className="fixed inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+                  <div className="bg-white rounded-xl border border-neutral-200 p-5 max-w-sm w-full space-y-4">
+                    <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+                      <h4 className="text-sm font-bold text-neutral-950 uppercase tracking-wider block font-mono">Change Password</h4>
+                      <button onClick={() => setShowChangePassModal(false)} className="p-1 hover:bg-neutral-100 rounded">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <form onSubmit={handleChangePassword} className="space-y-3">
+                      <div>
+                        <label className="adex-label text-[10px]">Current Password</label>
+                        <input
+                          type="password"
+                          required
+                          value={curPassword}
+                          onChange={(e) => setCurPassword(e.target.value)}
+                          className="adex-input text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="adex-label text-[10px]">New Password Key</label>
+                        <input
+                          type="password"
+                          required
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          className="adex-input text-xs"
+                        />
+                      </div>
+                      <button type="submit" disabled={changePassLoading} className="w-full adex-btn-primary py-2.5 text-xs">
+                        {changePassLoading ? "Updating..." : "Update Passkey"}
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+        </main>
+
+        {/* Rebranded PWA Bottom Navigation Bar */}
+        <nav className="adex-bottom-nav">
+          {[
+            { id: "home", label: "Home", icon: LayoutDashboard },
+            { id: "dailyops", label: "Daily Ops", icon: ReceiptText },
+            { id: "trips", label: "Trips", icon: Navigation },
+            { id: "wallet", label: "Wallet", icon: Wallet },
+            { id: "profile", label: "Profile", icon: User }
+          ].map((nav) => {
+            const IconComponent = nav.icon;
+            const isActive = mobileTab === nav.id;
+            return (
+              <button
+                key={nav.id}
+                onClick={() => {
+                  setMobileTab(nav.id as any);
+                  if (nav.id === "home") loadDashboardStats();
+                  else if (nav.id === "trips") fetchTripList();
+                  else if (nav.id === "dailyops") resetWizardForm();
+                  else if (nav.id === "wallet") loadDashboardStats();
+                }}
+                className={`adex-nav-item ${isActive ? "adex-nav-item-active" : ""}`}
+              >
+                <IconComponent className="w-5 h-5" />
+                <span>{nav.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Global Toasts Notifier */}
+        <div className="fixed bottom-20 left-4 right-4 z-50 space-y-2 pointer-events-none">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`p-3 rounded-lg shadow-md border text-xs flex items-center gap-2.5 bg-white text-neutral-900 animate-fade-in ${
+                toast.type === "success"
+                  ? "border-green-200"
+                  : toast.type === "error"
+                  ? "border-red-200"
+                  : "border-neutral-250"
+              }`}
+            >
+              {toast.type === "success" ? (
+                <CheckCircle2 className="w-4 h-4 text-green-650 flex-shrink-0" />
+              ) : toast.type === "error" ? (
+                <XCircle className="w-4 h-4 text-red-650 flex-shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
+              )}
+              <span className="font-semibold">{toast.message}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Global Confirm Popup dialog */}
+        {confirmModal.isOpen && (
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white rounded-lg border border-neutral-200 p-5 max-w-sm w-full space-y-4">
+              <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider">{confirmModal.title}</h3>
+              <p className="text-[11px] text-neutral-500 leading-relaxed">{confirmModal.message}</p>
+              <div className="flex gap-2 justify-end">
+                <button
+                  onClick={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+                  className="adex-btn-secondary py-1.5 px-3 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    confirmModal.onConfirm();
+                    setConfirmModal(prev => ({ ...prev, isOpen: false }));
+                  }}
+                  className={`py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                    confirmModal.isDestructive ? "bg-red-600 text-white hover:bg-red-700" : "adex-btn-primary"
+                  }`}
+                >
+                  {confirmModal.confirmText || "Confirm"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Admin Detail Modal Drawer */}
+        {reviewingOp && (
+          <div className="fixed inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-end z-50 animate-fade-in">
+            <div className="bg-white rounded-l-xl border-l border-neutral-200 p-5 max-w-md w-full h-full space-y-4 overflow-y-auto">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+                <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider block font-mono">Review Submission</h3>
+                <button onClick={() => setReviewingOp(null)} className="p-1 hover:bg-neutral-100 rounded">
+                  <X className="w-5 h-5 text-neutral-400" />
+                </button>
+              </div>
+              <div className="text-xs space-y-3">
+                <div className="flex justify-between font-mono bg-neutral-50 p-2.5 rounded text-neutral-800">
+                  <span>Driver: <b>{(reviewingOp as any).driverName}</b></span>
+                  <span>Date: <b>{reviewingOp.date}</b></span>
+                </div>
+                <div className="space-y-1 bg-neutral-50 p-3 rounded border border-neutral-200 leading-normal">
+                  <div className="flex justify-between"><span>Uber Pay:</span><span className="font-mono font-semibold">{formatNaira(reviewingOp.income.uberPay)}</span></div>
+                  <div className="flex justify-between"><span>Offline Cash:</span><span className="font-mono font-semibold">{formatNaira(reviewingOp.income.offlinePay)}</span></div>
+                  <div className="flex justify-between text-red-600"><span>Expenses:</span><span className="font-mono font-semibold">-{formatNaira(reviewingOp.expenses.totalExpenses)}</span></div>
+                  <div className="flex justify-between border-t border-neutral-200 pt-1.5 mt-1 font-bold text-black text-sm"><span>Net Earnings:</span><span className="font-mono">{formatNaira(reviewingOp.earnings)}</span></div>
+                </div>
+
+                {/* Receipts listing with Base64 previews */}
+                {reviewingOp.receipts && reviewingOp.receipts.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="text-[10px] font-bold text-neutral-450 uppercase block font-mono">Uploaded Receipt Photos ({reviewingOp.receipts.length})</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {reviewingOp.receipts.map((rcpt: any) => (
+                        <div key={rcpt.id} className="p-2 bg-neutral-50 border border-neutral-150 rounded-lg space-y-1.5 flex flex-col justify-between">
+                          <span className="font-bold text-[10px] text-neutral-700 block">{rcpt.category}</span>
+                          {rcpt.photoUrl && (
+                            <img src={rcpt.photoUrl} className="w-full h-20 object-cover rounded border border-neutral-200 cursor-pointer" alt="Receipt preview" onClick={() => window.open(rcpt.photoUrl)} />
+                          )}
+                          <span className="font-mono font-bold text-neutral-900 text-xs block text-right mt-1">{formatNaira(rcpt.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {reviewingOp.notes && (
+                  <div className="p-2.5 bg-neutral-50 border border-neutral-200 rounded text-neutral-700">
+                    <span className="text-[9px] font-bold text-neutral-450 block uppercase font-mono mb-0.5">Operator Notes</span>
+                    <p className="italic">"{reviewingOp.notes}"</p>
+                  </div>
+                )}
+              </div>
+
+              {reviewingOp.status === "Submitted" && (
+                <div className="space-y-3 pt-3 border-t border-neutral-100">
+                  <form onSubmit={handleRejectOp} className="space-y-2">
+                    <label className="adex-label text-[9px]">Correction Comment (If Rejecting)</label>
+                    <input
+                      type="text"
+                      placeholder="Specify corrections needed..."
+                      value={rejectionReason}
+                      onChange={(e) => setRejectionReason(e.target.value)}
+                      className="adex-input text-xs"
+                    />
+                    <div className="flex gap-2">
+                      <button type="submit" disabled={reviewLoading} className="flex-1 bg-red-650 text-white font-bold py-2.5 rounded text-xs">
+                        Reject
+                      </button>
+                      <button type="button" onClick={() => handleApproveOp(reviewingOp._id)} disabled={reviewLoading} className="flex-1 adex-btn-primary py-2.5 text-xs">
+                        Approve
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // DESKTOP WIDE SCREEN EXPERIENCE
+  // -------------------------------------------------------------
+  return (
+    <div className="min-h-screen bg-neutral-50 flex flex-col md:flex-row font-sans">
+      
+      {/* compact warnings & offline indicators */}
+      {!isOnline && (
+        <div className="fixed top-0 left-0 right-0 z-50 bg-amber-600 text-white text-center py-2 px-4 shadow-md text-xs font-bold leading-relaxed flex items-center justify-center gap-2">
+          <AlertCircle className="w-4 h-4 animate-bounce" />
+          Offline status active. Read-only fallback enabled. Changes will sync upon connection recovery.
+        </div>
+      )}
+
+      {/* SIDEBAR NAVIGATION FOR DESKTOP */}
+      <aside className="hidden md:flex md:w-64 bg-white border-r border-neutral-200 flex-col flex-shrink-0">
+        <div className="p-6 border-b border-neutral-150 flex items-center gap-3">
+          <img src="/adexng_logo.png" className="w-8 h-8 rounded" alt="ADEXNG Logo" />
+          <div>
+            <h1 className="text-base font-bold tracking-tight text-neutral-950 uppercase font-mono leading-none">ADEXNG</h1>
+            <span className="text-[9px] font-bold text-neutral-500 uppercase tracking-widest block mt-1">FLEET COMMAND</span>
+          </div>
+        </div>
+
+        {/* Navigation Tabs List */}
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          <button
+            onClick={() => { setActiveTab("dashboard"); loadDashboardStats(); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "dashboard" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            }`}
+          >
+            <LayoutDashboard className="w-4 h-4" />
+            Dashboard
+          </button>
+
+          {isAdmin && (
+            <button
+              onClick={() => { setActiveTab("drivers"); loadDrivers(); }}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+                activeTab === "drivers" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Drivers
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              onClick={() => { setActiveTab("vehicles"); loadVehicles(); }}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+                activeTab === "vehicles" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+              }`}
+            >
+              <Car className="w-4 h-4" />
+              Vehicles
+            </button>
+          )}
+
+          <button
+            onClick={() => { setActiveTab("trips"); fetchTripList(); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "trips" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            }`}
+          >
+            <Navigation className="w-4 h-4" />
+            Trips
+          </button>
+
+          <button
+            onClick={() => { setActiveTab("operations"); loadOperations(); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "operations" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            }`}
+          >
+            <ReceiptText className="w-4 h-4" />
+            Daily Operations
+          </button>
+
+          {isAdmin && (
+            <button
+              onClick={() => { setActiveTab("tracking"); fetchLiveVehicles(); }}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+                activeTab === "tracking" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+              }`}
+            >
+              <Map className="w-4 h-4" />
+              Location Tracking
+            </button>
+          )}
+
+          <button
+            onClick={() => { setActiveTab("reports"); loadReports(); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "reports" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            Reports
+          </button>
+
+          <button
+            onClick={() => { setActiveTab("analytics"); loadReports(); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "analytics" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            }`}
+          >
+            <LineChart className="w-4 h-4" />
+            Analytics
+          </button>
+
+          <button
+            onClick={() => { setActiveTab("settings"); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "settings" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+            Settings
+          </button>
+
+          <button
+            onClick={() => { setActiveTab("profile"); }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "profile" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            }`}
+          >
+            <User className="w-4 h-4" />
+            Profile
+          </button>
+        </nav>
+
+        {/* Sidebar Footer User Details */}
+        <div className="p-4 border-t border-neutral-150 bg-neutral-50 flex flex-col gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center font-bold text-xs uppercase shadow-sm">
+              {auth.user?.name.slice(0, 2)}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-neutral-900 truncate leading-none mb-0.5">{auth.user?.name}</p>
+              <span className="text-[9px] text-neutral-500 font-mono tracking-wide uppercase">{auth.user?.role}</span>
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full text-left py-1.5 px-2.5 border border-red-200 text-red-650 hover:bg-red-50 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* MAIN WORKSPACE CONTENT CONTAINER */}
+      <main className="flex-1 p-6 md:p-10 overflow-x-hidden">
+        {/* TAB 1: DASHBOARD VIEW */}
+        {activeTab === "dashboard" && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Operations Control Center</h2>
+                <p className="text-neutral-500 text-xs mt-0.5">{getReadableTodayString()}</p>
+              </div>
+              <div className="flex items-center gap-2 bg-white border border-neutral-200 rounded-lg p-1.5">
+                <Calendar className="w-4 h-4 text-neutral-400 ml-1" />
+                <input
+                  type="date"
+                  value={summaryDate}
+                  onChange={(e) => {
+                    setSummaryDate(e.target.value);
+                    loadDashboardStats(e.target.value);
+                  }}
+                  className="bg-transparent text-xs text-neutral-800 font-semibold focus:outline-none cursor-pointer pr-1"
+                />
+              </div>
+            </div>
+
+            {/* 8 Cards Grid */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                { title: "Today's Earnings", value: formatNaira(todayStats.totalIncome - todayStats.totalExpenses), type: "currency", isGreen: true },
+                { title: "Today's Expenses", value: formatNaira(todayStats.totalExpenses), type: "currency", isRed: true },
+                { title: "Cash in Pocket", value: formatNaira(todayStats.totalCashInHand), type: "currency", isNeutral: true },
+                { title: "Active Drivers", value: todayStats.totalDrivers, isNumber: true },
+                { title: "Active Trips", value: tripList.filter(t => t.status === "Active").length, isNumber: true },
+                { title: "Vehicles Online", value: liveVehicles.length || todayStats.totalDrivers, isNumber: true },
+                { title: "Pending Submissions", value: todayStats.pendingCount, isNumber: true, isAmber: todayStats.pendingCount > 0 },
+                { title: "Compliance Rate", value: `${todayStats.compliancePercentage}%`, isNumber: true, isCircular: true }
+              ].map((card, idx) => (
+                <div key={idx} className="bg-white border border-neutral-200 rounded-lg p-4 shadow-xs relative overflow-hidden flex flex-col justify-between h-28">
+                  <div>
+                    <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">{card.title}</span>
+                    <div className="text-xl md:text-2xl font-extrabold font-mono tracking-tight text-neutral-950 mt-1">{card.value}</div>
+                  </div>
+                  <div className="h-6 w-full flex items-end">
+                    <svg className="w-full h-full" viewBox="0 0 100 20">
+                      {card.isGreen && <path d="M0 15 L15 12 L30 18 L45 8 L60 10 L75 4 L90 2 L100 0" fill="none" stroke="#16a34a" strokeWidth="1.5" />}
+                      {card.isRed && <path d="M0 2 L15 12 L30 5 L45 15 L60 12 L75 16 L90 14 L100 18" fill="none" stroke="#dc2626" strokeWidth="1.5" />}
+                      {card.isNeutral && <path d="M0 10 L20 8 L40 12 L60 9 L80 11 L100 10" fill="none" stroke="#737373" strokeWidth="1.5" />}
+                    </svg>
+                  </div>
+                  {card.isAmber && <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>}
+                </div>
+              ))}
+            </div>
+
+            {/* Quick Operations Table & Map Overview */}
+            <div className="grid lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-8 bg-white border border-neutral-200 rounded-lg p-5 space-y-4">
+                <div className="flex justify-between items-center">
+                  <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider flex items-center gap-1.5">
+                    <ReceiptText className="w-4 h-4" /> Recent Operations Log
+                  </h3>
+                  <button
+                    onClick={() => setActiveTab("operations")}
+                    className="text-xs font-semibold text-neutral-650 hover:text-black"
+                  >
+                    View All
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-neutral-150 text-neutral-450 uppercase font-mono font-bold">
+                        <th className="py-2.5">Date</th>
+                        <th className="py-2.5">Driver</th>
+                        <th className="py-2.5">Earnings</th>
+                        <th className="py-2.5">Expenses</th>
+                        <th className="py-2.5">Cash in Hand</th>
+                        <th className="py-2.5 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {operations.slice(0, 5).map((op: any) => (
+                        <tr key={op._id} className="hover:bg-neutral-50">
+                          <td className="py-3 font-mono font-medium">{op.date}</td>
+                          <td className="py-3">
+                            <span className="font-semibold block text-neutral-900">{op.driverName || "Driver"}</span>
+                            <span className="text-[10px] text-neutral-400 uppercase font-mono">{op.driverCode || "N/A"}</span>
+                          </td>
+                          <td className="py-3 font-mono font-bold text-neutral-900">{formatNaira(op.income.totalIncome)}</td>
+                          <td className="py-3 font-mono text-neutral-500">{formatNaira(op.expenses.totalExpenses)}</td>
+                          <td className="py-3 font-mono font-bold text-neutral-800">{formatNaira(op.cash.cashInHand)}</td>
+                          <td className="py-3 text-right">{getStatusBadge(op.status)}</td>
+                        </tr>
+                      ))}
+                      {operations.length === 0 && (
+                        <tr>
+                          <td colspan="6" className="py-8 text-center text-neutral-400">
+                            No operations recorded.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="lg:col-span-4 bg-white border border-neutral-200 rounded-lg p-5 flex flex-col justify-between space-y-4">
+                <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider">
+                  Operational compliance
+                </h3>
+                <div className="flex flex-col items-center justify-center py-4 space-y-2">
+                  <div className="relative w-24 h-24 flex items-center justify-center">
+                    <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                      <path className="text-neutral-100" strokeWidth="3" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                      <path className="text-black" strokeWidth="3" strokeDasharray={`${todayStats.compliancePercentage}, 100`} strokeLinecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                    </svg>
+                    <span className="absolute text-lg font-mono font-extrabold text-neutral-950">{todayStats.compliancePercentage}%</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider font-mono">Submission Target Met</span>
+                </div>
+                <p className="text-[11px] text-neutral-500 leading-relaxed text-center">
+                  Required daily operation log submission targets for all fleet drivers in current single-tenant workspace.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: DRIVERS VIEW */}
+        {activeTab === "drivers" && isAdmin && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Drivers Registry</h2>
+                <p className="text-neutral-500 text-xs mt-0.5">Manage operator credentials and active driver roster</p>
+              </div>
+              <button
+                onClick={() => setShowAddDriverModal(true)}
+                className="adex-btn-primary py-2 px-4 text-xs flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Add Driver
+              </button>
+            </div>
+
+            <div className="bg-white border border-neutral-200 rounded-lg p-3 flex items-center gap-2">
+              <Search className="w-4 h-4 text-neutral-400" />
+              <input
+                type="text"
+                placeholder="Search driver by name, code, vehicle..."
+                value={driverSearch}
+                onChange={(e) => setDriverSearch(e.target.value)}
+                className="bg-transparent text-xs text-neutral-800 focus:outline-none w-full"
+              />
+            </div>
+
+            <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-neutral-150 text-neutral-450 uppercase font-mono font-bold bg-neutral-50">
+                      <th className="px-6 py-3">Driver Code</th>
+                      <th className="px-6 py-3">Full Name</th>
+                      <th className="px-6 py-3">Phone</th>
+                      <th className="px-6 py-3">Email</th>
+                      <th className="px-6 py-3">Assigned Plate</th>
+                      <th className="px-6 py-3">Status</th>
+                      <th className="px-6 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {availDrivers
+                      .filter(d => d.fullName.toLowerCase().includes(driverSearch.toLowerCase()) || d.driverCode.toLowerCase().includes(driverSearch.toLowerCase()) || d.vehicleNumber.toLowerCase().includes(driverSearch.toLowerCase()))
+                      .map((d) => (
+                        <tr key={d._id} className="hover:bg-neutral-50">
+                          <td className="px-6 py-4 font-mono font-bold text-neutral-900">{d.driverCode}</td>
+                          <td className="px-6 py-4 font-semibold text-neutral-950">{d.fullName}</td>
+                          <td className="px-6 py-4 text-neutral-600">{d.phone}</td>
+                          <td className="px-6 py-4 text-neutral-500">{(d as any).email || "N/A"}</td>
+                          <td className="px-6 py-4 font-mono">{d.vehicleNumber}</td>
+                          <td className="px-6 py-4">
+                            {d.isActive ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-50 text-green-700 border border-green-200">Active</span>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">Inactive</span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-right space-x-2">
+                            <button
+                              onClick={() => {
+                                setEditingDriver(d);
+                                setEditDriverName(d.fullName);
+                                setEditDriverPhone(d.phone);
+                                setEditDriverVehicle(d.vehicleNumber);
+                                setEditDriverActive(d.isActive);
+                              }}
+                              className="text-neutral-600 hover:text-black font-semibold text-[11px]"
+                            >
+                              Edit
+                            </button>
+                            {d.isActive && (
+                              <button
+                                onClick={() => handleDeactivateDriver(d._id)}
+                                className="text-red-650 hover:text-red-700 font-semibold text-[11px]"
+                              >
+                                Disable
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: VEHICLES VIEW */}
+        {activeTab === "vehicles" && isAdmin && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Vehicles Fleet</h2>
+                <p className="text-neutral-500 text-xs mt-0.5">Manage transit vehicle catalog and active driver assignments</p>
+              </div>
+              <button
+                onClick={() => setShowAddVehicleModal(true)}
+                className="adex-btn-primary py-2 px-4 text-xs flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Add Vehicle
+              </button>
+            </div>
+
+            <div className="bg-white border border-neutral-200 rounded-lg p-3 flex items-center gap-2">
+              <Search className="w-4 h-4 text-neutral-400" />
+              <input
+                type="text"
+                placeholder="Search vehicles by plate number, model, class..."
+                value={vehicleSearch}
+                onChange={(e) => setVehicleSearch(e.target.value)}
+                className="bg-transparent text-xs text-neutral-800 focus:outline-none w-full"
+              />
+            </div>
+
+            <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-neutral-150 text-neutral-450 uppercase font-mono font-bold bg-neutral-50">
+                      <th className="px-6 py-3">Plate Number</th>
+                      <th className="px-6 py-3">Model</th>
+                      <th className="px-6 py-3">Vehicle Class</th>
+                      <th className="px-6 py-3">Assigned Operator</th>
+                      <th className="px-6 py-3">Status</th>
+                      <th className="px-6 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {vehicles
+                      .filter(v => v.vehicleNumber.toLowerCase().includes(vehicleSearch.toLowerCase()) || v.model.toLowerCase().includes(vehicleSearch.toLowerCase()) || v.vehicleType.toLowerCase().includes(vehicleSearch.toLowerCase()))
+                      .map((v) => (
+                        <tr key={v._id} className="hover:bg-neutral-50">
+                          <td className="px-6 py-4 font-mono font-bold text-neutral-900">{v.vehicleNumber}</td>
+                          <td className="px-6 py-4 font-semibold text-neutral-950">{v.model}</td>
+                          <td className="px-6 py-4 text-neutral-600">{v.vehicleType}</td>
+                          <td className="px-6 py-4 font-medium text-neutral-700">{(v as any).driverName || "Unassigned"}</td>
+                          <td className="px-6 py-4">
+                            {v.isActive ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-50 text-green-700 border border-green-200">Online</span>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">Decommissioned</span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-right space-x-2">
+                            <button
+                              onClick={() => {
+                                setEditingVehicle(v);
+                                setEditVehicleNumber(v.vehicleNumber);
+                                setEditVehicleType(v.vehicleType);
+                                setEditVehicleModel(v.model);
+                                setEditVehicleDriverId(v.driverId || "");
+                                setEditVehicleActive(v.isActive);
+                              }}
+                              className="text-neutral-600 hover:text-black font-semibold text-[11px]"
+                            >
+                              Edit
+                            </button>
+                            {v.isActive && (
+                              <button
+                                onClick={() => handleDeactivateVehicle(v._id)}
+                                className="text-red-650 hover:text-red-700 font-semibold text-[11px]"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: TRIPS LEDGER */}
+        {activeTab === "trips" && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Trips & Route Ledger</h2>
+                <p className="text-neutral-500 text-xs mt-0.5">Real-time trip tracking metrics and status logs</p>
+              </div>
+              <button
+                onClick={fetchTripList}
+                className="adex-btn-secondary py-1.5 px-3 text-xs flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Refresh Logs
+              </button>
+            </div>
+
+            <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-neutral-150 text-neutral-450 uppercase font-mono font-bold bg-neutral-50">
+                      <th className="px-6 py-3">Start Time</th>
+                      <th className="px-6 py-3">Driver</th>
+                      <th className="px-6 py-3">Plate</th>
+                      <th className="px-6 py-3">Distance</th>
+                      <th className="px-6 py-3">Duration</th>
+                      <th className="px-6 py-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {tripList.map((trip) => (
+                      <tr key={trip._id} className="hover:bg-neutral-50">
+                        <td className="px-6 py-4 font-mono">{new Date(trip.startTime).toLocaleString()}</td>
+                        <td className="px-6 py-4 font-semibold text-neutral-900">{(trip as any).driverName || "Driver"}</td>
+                        <td className="px-6 py-4 font-mono">{(trip as any).vehicleNumber || "N/A"}</td>
+                        <td className="px-6 py-4 font-mono font-bold text-neutral-950">{(trip.totalDistance || 0).toFixed(2)} KM</td>
+                        <td className="px-6 py-4 text-neutral-500">{Math.round((trip.duration || 0) / 60)} Mins</td>
+                        <td className="px-6 py-4">
+                          {trip.status === "Active" ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-50 text-green-700 border border-green-200">Active</span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-100 text-neutral-700 border border-neutral-200">Completed</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: DAILY OPERATIONS VIEW */}
+        {activeTab === "operations" && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Daily Operations Reports</h2>
+                <p className="text-neutral-500 text-xs mt-0.5">Submit and review operator daily earnings sheets</p>
+              </div>
+            </div>
+
+            {/* Desktop submission card / wizard entry fallback */}
+            {(!isAdmin || selectedDriverId) && (
+              <div className="grid lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-8 bg-white border border-neutral-200 p-6 rounded-lg space-y-6">
+                  <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider pb-3 border-b border-neutral-100">
+                    Operations Sheet Submission
+                  </h3>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {isAdmin ? (
+                      <div>
+                        <label className="adex-label">Select Driver</label>
+                        <select value={selectedDriverId} onChange={(e) => setSelectedDriverId(e.target.value)} className="adex-input">
+                          <option value="">Choose Driver Account</option>
+                          {availDrivers.map(d => (
+                            <option key={d._id} value={d._id}>{d.fullName} ({d.driverCode})</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="adex-label">Driver Profile</label>
+                        <input type="text" disabled value={auth.user?.name || ""} className="adex-input bg-neutral-50 font-bold" />
+                      </div>
+                    )}
+                    <div>
+                      <label className="adex-label">Date of Shift</label>
+                      <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="adex-input font-mono" />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4 pt-2">
+                    <div>
+                      <label className="adex-label">Uber Online Pay (₦)</label>
+                      <input type="number" placeholder="0" value={uberPay} onChange={(e) => setUberPay(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input font-mono" />
+                    </div>
+                    <div>
+                      <label className="adex-label">Offline Trips Cash (₦)</label>
+                      <input type="number" placeholder="0" value={offlinePay} onChange={(e) => setOfflinePay(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input font-mono" />
+                    </div>
+                    <div>
+                      <label className="adex-label">Petrol / Fuel Cost (₦)</label>
+                      <input type="number" placeholder="0" value={fuel} onChange={(e) => setFuel(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input font-mono" />
+                    </div>
+                    <div>
+                      <label className="adex-label">Other/Misc Expenses (₦)</label>
+                      <input type="number" placeholder="0" value={otherExpenses} onChange={(e) => setOtherExpenses(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input font-mono" />
+                    </div>
+                    <div>
+                      <label className="adex-label">Total Cash Collected (₦)</label>
+                      <input type="number" placeholder="0" value={cashCollected} onChange={(e) => setCashCollected(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input font-mono" />
+                    </div>
+                    <div>
+                      <label className="adex-label">Bank Deposit Made (₦)</label>
+                      <input type="number" placeholder="0" value={cashDeposit} onChange={(e) => setCashDeposit(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input font-mono" />
+                    </div>
+                  </div>
+
+                  {/* Desktop receipts list addition (mock upload) */}
+                  <div className="space-y-4 pt-3 border-t border-neutral-100">
+                    <span className="text-xs font-bold text-neutral-400 uppercase tracking-wider block font-mono">Shift Receipts</span>
+                    <div className="p-4 bg-neutral-50 border border-neutral-200 rounded-lg flex items-center gap-4">
+                      <select value={activeReceiptCategory} onChange={(e) => setActiveReceiptCategory(e.target.value)} className="adex-input text-xs max-w-[120px]">
+                        <option value="Fuel">Fuel</option>
+                        <option value="Maintenance">Maintenance</option>
+                        <option value="Tolls">Tolls</option>
+                        <option value="Misc">Misc</option>
+                      </select>
+                      <input type="number" placeholder="Receipt Amount" value={activeReceiptAmount} onChange={(e) => setActiveReceiptAmount(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input text-xs font-mono max-w-[150px]" />
+                      <button type="button" onClick={triggerMockCamera} className="adex-btn-secondary text-xs py-2">
+                        Simulate Photo
+                      </button>
+                      <button type="button" onClick={handleAddReceipt} className="adex-btn-primary text-xs py-2 px-4">
+                        Log Receipt
+                      </button>
+                    </div>
+
+                    {receiptsList.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {receiptsList.map(r => (
+                          <div key={r.id} className="p-2 bg-white border border-neutral-200 rounded-lg flex items-center gap-2 text-xs font-mono shadow-xs">
+                            {r.photoUrl && <img src={r.photoUrl} className="w-8 h-8 rounded object-cover" />}
+                            <span>{r.category}: <b>{formatNaira(r.amount)}</b></span>
+                            <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-500">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="adex-label">Notes</label>
+                    <textarea rows={2} placeholder="Write comments..." value={opNotes} onChange={(e) => setOpNotes(e.target.value)} className="adex-input" />
+                  </div>
+
+                  <div className="flex gap-2 justify-end pt-4 border-t border-neutral-100">
+                    <button onClick={() => handleSaveOperation("Draft")} className="adex-btn-secondary py-2 px-4">Save Draft</button>
+                    <button onClick={() => handleSaveOperation("Submitted")} className="adex-btn-primary py-2 px-5">Submit Log</button>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-4 bg-neutral-950 text-white p-5 rounded-lg space-y-4 font-mono text-xs">
+                  <h4 className="text-xs font-bold text-neutral-400 uppercase tracking-wider font-sans">Statement Summary</h4>
+                  <div className="space-y-2 border-b border-neutral-800 pb-3">
+                    <div className="flex justify-between"><span>Uber Income:</span><span>{formatNaira(previewIncome)}</span></div>
+                    <div className="flex justify-between text-neutral-400"><span>Expenses:</span><span>-{formatNaira(previewExpenses)}</span></div>
+                    <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1 text-sm"><span>Operator Net:</span><span>{formatNaira(previewEarnings)}</span></div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-neutral-400"><span>Cash Collected:</span><span>{formatNaira(previewCollected)}</span></div>
+                    <div className="flex justify-between text-neutral-400"><span>Deposited:</span><span>-{formatNaira(previewDeposit)}</span></div>
+                    <div className="flex justify-between text-neutral-400"><span>Brought Forward:</span><span>+{formatNaira(cashBefore)}</span></div>
+                    <div className="flex justify-between font-bold border-t border-neutral-800 pt-2 text-white text-sm"><span>Closing Cash Pocket:</span><span>{formatNaira(previewCashInHand)}</span></div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Admin review list */}
+            {isAdmin && (
+              <div className="bg-white border border-neutral-200 p-5 rounded-lg space-y-4">
+                <div className="pb-3 border-b border-neutral-100 flex justify-between items-center">
+                  <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider font-sans">Submissions Queue</h3>
+                  <select value={operationsStatusFilter} onChange={(e) => setOperationsStatusFilter(e.target.value)} className="bg-transparent text-xs text-neutral-800 font-semibold border border-neutral-200 rounded p-1">
+                    <option value="">All Statuses</option>
+                    <option value="Submitted">Submitted Queue</option>
+                    <option value="Approved">Approved Log</option>
+                    <option value="Rejected">Rejected corrections</option>
+                    <option value="Draft">Drafts</option>
+                  </select>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-neutral-150 text-neutral-450 uppercase font-mono font-bold bg-neutral-50">
+                        <th className="px-4 py-2.5">Date</th>
+                        <th className="px-4 py-2.5">Driver</th>
+                        <th className="px-4 py-2.5">Plate</th>
+                        <th className="px-4 py-2.5">Net Earnings</th>
+                        <th className="px-4 py-2.5">Closing Cash</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {operations
+                        .filter(op => operationsStatusFilter === "" ? true : op.status === operationsStatusFilter)
+                        .map((op) => (
+                          <tr key={op._id} className="hover:bg-neutral-50">
+                            <td className="px-4 py-3 font-mono">{op.date}</td>
+                            <td className="px-4 py-3 font-semibold text-neutral-955">{(op as any).driverName || "Driver"}</td>
+                            <td className="px-4 py-3 font-mono text-neutral-600">{(op as any).vehicleNumber || "N/A"}</td>
+                            <td className="px-4 py-3 font-mono text-neutral-900">{formatNaira(op.earnings)}</td>
+                            <td className="px-4 py-3 font-mono text-neutral-900">{formatNaira(op.cash.cashInHand)}</td>
+                            <td className="px-4 py-3">{getStatusBadge(op.status)}</td>
+                            <td className="px-4 py-3 text-right">
+                              <button onClick={() => setReviewingOp(op)} className="adex-btn-primary py-1 px-2.5 text-[10px] rounded">Review</button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 6: LOCATION TRACKING VIEW */}
+        {activeTab === "tracking" && isAdmin && (
+          <div className="space-y-6 animate-fade-in">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Fleet Telemetry Map</h2>
+              <p className="text-neutral-500 text-xs mt-0.5">Live tracking positions and trip route animation controls</p>
+            </div>
+            <div className="grid lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-8 bg-white border border-neutral-200 p-3 h-[500px]">
+                <LeafletMap locations={liveVehicles} selectedLocation={selectedLiveVehicle} routePoints={replayHistory} onMarkerClick={(v) => setSelectedLiveVehicle(v)} />
+              </div>
+              <div className="lg:col-span-4 space-y-4">
+                <div className="bg-white border border-neutral-200 p-4 rounded-lg space-y-3">
+                  <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Live Vehicles ({liveVehicles.length})</h3>
+                  <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                    {liveVehicles.map((v) => (
+                      <button key={v.driverId} onClick={() => setSelectedLiveVehicle(v)} className={`w-full p-2.5 rounded-lg border text-left flex justify-between items-center transition-all ${selectedLiveVehicle?.driverId === v.driverId ? "bg-black border-black text-white" : "bg-neutral-50 border-neutral-200 text-neutral-850 hover:bg-neutral-100"}`}>
+                        <div><span className="font-semibold block text-xs">{v.driverName}</span><span className="text-[10px] font-mono opacity-80">{v.vehicleNumber}</span></div>
+                        <span className="text-[10px] font-mono font-bold text-green-500">{Number(v.speed || 0).toFixed(0)} km/h</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="bg-white border border-neutral-200 p-4 rounded-lg space-y-3">
+                  <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Route Replay</h3>
+                  <div className="space-y-3">
+                    <select value={replayDriverId} onChange={(e) => setReplayDriverId(e.target.value)} className="adex-input text-xs">
+                      <option value="">Choose Driver</option>
+                      {availDrivers.map(d => (
+                        <option key={d._id} value={d._id}>{d.fullName} ({d.driverCode})</option>
+                      ))}
+                    </select>
+                    <input type="date" value={replayDate} onChange={(e) => setReplayDate(e.target.value)} className="adex-input text-xs" />
+                    <div className="flex gap-2">
+                      <button onClick={() => fetchReplayHistory(replayDriverId, replayDate)} className="flex-1 adex-btn-secondary py-2 text-xs flex items-center justify-center gap-1"><History className="w-3.5 h-3.5" /> Load Trail</button>
+                      {replayHistory.length > 0 && (
+                        <button onClick={() => setIsReplaying(!isReplaying)} className="flex-1 adex-btn-primary py-2 text-xs flex items-center justify-center gap-1">{isReplaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />} {isReplaying ? "Pause" : "Replay"}</button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 7: REPORTS */}
+        {activeTab === "reports" && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Enterprise Reports</h2>
+                <p className="text-neutral-500 text-xs mt-0.5">Audit operations log registry and financial data grids</p>
+              </div>
+              <button onClick={handleExportCSV} className="adex-btn-primary py-2 px-4 text-xs flex items-center gap-1.5"><Download className="w-4 h-4" /> Export CSV</button>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-lg p-4 grid sm:grid-cols-4 gap-3">
+              <input type="date" value={reportStartDate} onChange={(e) => setReportStartDate(e.target.value)} className="adex-input text-xs" />
+              <input type="date" value={reportEndDate} onChange={(e) => setReportEndDate(e.target.value)} className="adex-input text-xs" />
+              <select value={reportStatus} onChange={(e) => setReportStatus(e.target.value)} className="adex-input text-xs">
+                <option value="">All Statuses</option>
+                <option value="Approved">Approved</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Rejected">Rejected</option>
+                <option value="Draft">Draft</option>
+              </select>
+              <button onClick={loadReports} className="w-full adex-btn-secondary py-2 text-xs"><Filter className="w-3.5 h-3.5 mr-1" /> Apply Filters</button>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-neutral-150 text-neutral-450 uppercase font-mono font-bold bg-neutral-50">
+                    <th className="px-6 py-3">Date</th>
+                    <th className="px-6 py-3">Driver Name</th>
+                    <th className="px-6 py-3">Uber Pay</th>
+                    <th className="px-6 py-3">Offline Trips</th>
+                    <th className="px-6 py-3">Expenses</th>
+                    <th className="px-6 py-3">Cash In Hand</th>
+                    <th className="px-6 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {operations.map((op) => (
+                    <tr key={op._id} className="hover:bg-neutral-50">
+                      <td className="px-6 py-4 font-mono">{op.date}</td>
+                      <td className="px-6 py-4 font-semibold text-neutral-900">{op.driverName}</td>
+                      <td className="px-6 py-4 font-mono">{formatNaira(op.income.uberPay)}</td>
+                      <td className="px-6 py-4 font-mono">{formatNaira(op.income.offlinePay)}</td>
+                      <td className="px-6 py-4 font-mono text-neutral-500">{formatNaira(op.expenses.totalExpenses)}</td>
+                      <td className="px-6 py-4 font-mono font-bold text-neutral-900">{formatNaira(op.cash.cashInHand)}</td>
+                      <td className="px-6 py-4">{getStatusBadge(op.status)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 8: ANALYTICS */}
+        {activeTab === "analytics" && (
+          <div className="space-y-6 animate-fade-in">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Operations Analytics</h2>
+              <p className="text-neutral-500 text-xs mt-0.5">Visual charts monitoring fleet cashflow trends and earnings growth</p>
+            </div>
+            <div className="grid md:grid-cols-2 gap-6">
+              <div className="bg-white border border-neutral-200 p-5 rounded-lg space-y-4">
+                <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Daily Earnings Trend (30 Days)</h3>
+                <div className="h-60 w-full relative flex items-end">
+                  <svg className="w-full h-full" viewBox="0 0 300 120" preserveAspectRatio="none">
+                    <path d="M0 110 L30 100 L60 105 L90 80 L120 70 L150 90 L180 50 L210 40 L240 60 L270 20 L300 10" fill="none" stroke="#000000" strokeWidth="3" />
+                  </svg>
+                </div>
+              </div>
+              <div className="bg-white border border-neutral-200 p-5 rounded-lg space-y-4">
+                <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Monthly Budget Summary</h3>
+                <div className="h-60 w-full flex items-end justify-around gap-2 pb-2">
+                  {[{ month: "Mar", income: 75, expense: 30 }, { month: "Apr", income: 85, expense: 35 }, { month: "May", income: 95, expense: 40 }, { month: "Jun", income: 110, expense: 45 }].map((bar, idx) => (
+                    <div key={idx} className="flex flex-col items-center gap-1.5 h-full justify-end flex-1">
+                      <div className="flex gap-1 items-end h-[85%] w-full max-w-[40px]">
+                        <div className="bg-black w-1/2 rounded-t" style={{ height: `${bar.income}%` }}></div>
+                        <div className="bg-neutral-300 w-1/2 rounded-t" style={{ height: `${bar.expense}%` }}></div>
+                      </div>
+                      <span className="text-[10px] font-semibold text-neutral-600 font-mono mt-1">{bar.month}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 9: SETTINGS */}
+        {activeTab === "settings" && (
+          <div className="space-y-6 max-w-xl animate-fade-in">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Settings Console</h2>
+              <p className="text-neutral-500 text-xs mt-0.5">Manage credentials, password keys, and tenant variables</p>
+            </div>
+            <div className="bg-white border border-neutral-200 p-6 rounded-lg space-y-4">
+              <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider block font-mono border-b border-neutral-100 pb-3">Update Access Key</h3>
+              <form onSubmit={handleChangePassword} className="space-y-4">
+                <input type="password" placeholder="Current Password" value={curPassword} onChange={(e) => setCurPassword(e.target.value)} className="adex-input" />
+                <input type="password" placeholder="New Password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="adex-input" />
+                <button type="submit" disabled={changePassLoading} className="adex-btn-primary py-2.5 px-4">Update Password</button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 10: USER PROFILE */}
+        {activeTab === "profile" && (
+          <div className="space-y-6 max-w-xl animate-fade-in">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">User Profile</h2>
+              <p className="text-neutral-500 text-xs mt-0.5">Review your transit employee details and credentials</p>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-lg p-6 space-y-4">
+              <h3 className="text-lg font-bold text-neutral-950">{auth.user?.name}</h3>
+              <p className="text-xs text-neutral-500">Email: {auth.user?.email}</p>
+              <p className="text-xs text-neutral-500">Role: {auth.user?.role}</p>
+            </div>
+          </div>
+        )}
+
+      </main>
+
+      {/* CONFIRMATION POPUP MODAL */}
+      {confirmModal.isOpen && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-lg border border-neutral-200 p-6 max-w-sm w-full space-y-4">
+            <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider">{confirmModal.title}</h3>
+            <p className="text-xs text-neutral-500 leading-relaxed">{confirmModal.message}</p>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))} className="adex-btn-secondary py-2 px-3 text-xs">Cancel</button>
+              <button onClick={() => { confirmModal.onConfirm(); setConfirmModal(prev => ({ ...prev, isOpen: false })); }} className={`py-2 px-3.5 rounded-lg text-xs font-semibold cursor-pointer ${confirmModal.isDestructive ? "bg-red-600 text-white" : "adex-btn-primary"}`}>{confirmModal.confirmText || "Confirm"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin detailed review popup drawer */}
+      {reviewingOp && (
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-xl border border-neutral-200 p-6 max-w-lg w-full space-y-4">
+            <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+              <h3 className="text-base font-bold text-neutral-950">Review Submission</h3>
+              <button onClick={() => setReviewingOp(null)} className="p-1 hover:bg-neutral-100 rounded"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="text-xs space-y-3">
+              <div className="flex justify-between font-mono bg-neutral-50 p-2.5 rounded text-neutral-800">
+                <span>Driver: <b>{(reviewingOp as any).driverName}</b></span>
+                <span>Date: <b>{reviewingOp.date}</b></span>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-neutral-50 p-3 rounded-lg leading-normal">
+                  <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-wider block font-mono mb-1">Income</span>
+                  <div>Uber Pay: <span className="font-mono">{formatNaira(reviewingOp.income.uberPay)}</span></div>
+                  <div>Offline Cash: <span className="font-mono">{formatNaira(reviewingOp.income.offlinePay)}</span></div>
+                </div>
+                <div className="bg-neutral-50 p-3 rounded-lg leading-normal">
+                  <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-wider block font-mono mb-1">Expenses</span>
+                  <div>Fuel Cost: <span className="font-mono">{formatNaira(reviewingOp.expenses.fuel)}</span></div>
+                  <div>Other/Misc: <span className="font-mono">{formatNaira(reviewingOp.expenses.otherExpenses)}</span></div>
+                </div>
+              </div>
+
+              {reviewingOp.receipts && reviewingOp.receipts.length > 0 && (
+                <div className="space-y-2">
+                  <span className="text-[9px] font-bold text-neutral-450 uppercase block font-mono">Receipt Photos</span>
+                  <div className="flex flex-wrap gap-2">
+                    {reviewingOp.receipts.map((rcpt: any) => (
+                      <div key={rcpt.id} className="p-2 bg-neutral-50 border border-neutral-200 rounded-lg flex items-center gap-2 text-xs font-mono">
+                        {rcpt.photoUrl && <img src={rcpt.photoUrl} className="w-8 h-8 rounded object-cover cursor-pointer" onClick={() => window.open(rcpt.photoUrl)} />}
+                        <span>{rcpt.category}: <b>{formatNaira(rcpt.amount)}</b></span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {reviewingOp.status === "Submitted" && (
+              <div className="space-y-3 pt-3 border-t border-neutral-100">
+                <form onSubmit={handleRejectOp} className="space-y-2">
+                  <input type="text" placeholder="Specify corrections..." value={rejectionReason} onChange={(e) => setRejectionReason(e.target.value)} className="adex-input text-xs" />
+                  <div className="flex gap-2">
+                    <button type="submit" disabled={reviewLoading} className="flex-1 bg-red-600 text-white font-bold py-2 rounded-lg text-xs">Reject</button>
+                    <button type="button" onClick={() => handleApproveOp(reviewingOp._id)} disabled={reviewLoading} className="flex-1 adex-btn-primary py-2 text-xs">Approve</button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
