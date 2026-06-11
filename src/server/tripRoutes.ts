@@ -1,13 +1,14 @@
 import { Router, Request, Response } from "express";
 import { JsonDb } from "../db/jsonDb";
-import { authenticateToken } from "./authMiddleware";
+import { authenticateToken, requireAdmin } from "./authMiddleware";
+import { getLagosDateString } from "../utils/lagosDate";
 
 const router = Router();
 
 router.use(authenticateToken);
 
 // POST /trips/start - Driver triggers a new trip
-router.post("/start", (req: Request, res: Response): void => {
+router.post("/start", async (req: Request, res: Response): Promise<void> => {
   try {
     const user = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -57,7 +58,7 @@ router.post("/start", (req: Request, res: Response): void => {
       timestamp: new Date().toISOString(),
     };
 
-    const newTrip = JsonDb.trips.insertOne({
+    const newTrip = await JsonDb.trips.insertOneStrict({
       driverId,
       vehicleId: activeVehicleId || "vh_unknown",
       startLocation: {
@@ -82,7 +83,7 @@ router.post("/start", (req: Request, res: Response): void => {
 });
 
 // POST /trips/:id/pause - Pause an active trip
-router.post("/:id/pause", (req: Request, res: Response): void => {
+router.post("/:id/pause", async (req: Request, res: Response): Promise<void> => {
   try {
     const user = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -108,7 +109,7 @@ router.post("/:id/pause", (req: Request, res: Response): void => {
       return;
     }
 
-    const updatedTrip = JsonDb.trips.updateOne(tripId, {
+    const updatedTrip = await JsonDb.trips.updateOneStrict(tripId, {
       status: "Paused",
       updatedAt: new Date().toISOString(),
     });
@@ -120,7 +121,7 @@ router.post("/:id/pause", (req: Request, res: Response): void => {
 });
 
 // POST /trips/:id/resume - Resume a paused trip
-router.post("/:id/resume", (req: Request, res: Response): void => {
+router.post("/:id/resume", async (req: Request, res: Response): Promise<void> => {
   try {
     const user = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -146,7 +147,7 @@ router.post("/:id/resume", (req: Request, res: Response): void => {
       return;
     }
 
-    const updatedTrip = JsonDb.trips.updateOne(tripId, {
+    const updatedTrip = await JsonDb.trips.updateOneStrict(tripId, {
       status: "Active",
       updatedAt: new Date().toISOString(),
     });
@@ -158,7 +159,7 @@ router.post("/:id/resume", (req: Request, res: Response): void => {
 });
 
 // POST /trips/:id/complete - Complete active/paused trip
-router.post("/:id/complete", (req: Request, res: Response): void => {
+router.post("/:id/complete", async (req: Request, res: Response): Promise<void> => {
   try {
     const user = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -206,7 +207,7 @@ router.post("/:id/complete", (req: Request, res: Response): void => {
       };
     }
 
-    const updatedTrip = JsonDb.trips.updateOne(tripId, {
+    const updatedTrip = await JsonDb.trips.updateOneStrict(tripId, {
       status: "Completed",
       endTime,
       duration,
@@ -268,6 +269,58 @@ router.get("/", (req: Request, res: Response): void => {
     res.json(enrichedTrips);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+router.get("/dashboard/summary", requireAdmin, (req: Request, res: Response): void => {
+  try {
+    const tenantId = (req as any).tenantId;
+    const { status, driverId, vehicleId, date } = req.query;
+
+    let trips = JsonDb.trips.find({ tenantId });
+
+    if (driverId) {
+      trips = trips.filter((trip) => trip.driverId === driverId);
+    }
+    if (vehicleId) {
+      trips = trips.filter((trip) => trip.vehicleId === vehicleId);
+    }
+    if (status && status !== "All") {
+      trips = trips.filter((trip) => trip.status === status);
+    }
+    if (date) {
+      const targetDate = date as string;
+      trips = trips.filter((trip) => getLagosDateString(trip.startTime) === targetDate);
+    }
+
+    trips.sort((a, b) => b.startTime.localeCompare(a.startTime));
+
+    const enriched = trips.map((trip) => {
+      const driver = JsonDb.drivers.findOne({ _id: trip.driverId, tenantId });
+      const vehicle = JsonDb.vehicles.findOne({ _id: trip.vehicleId, tenantId });
+      return {
+        ...trip,
+        driverName: driver?.fullName || "Unknown Driver",
+        driverCode: driver?.driverCode || "N/A",
+        vehicleNumber: vehicle?.vehicleNumber || driver?.vehicleNumber || "N/A",
+        vehicleModel: vehicle ? `${vehicle.model} (${vehicle.vehicleType})` : "Unassigned vehicle",
+        lagosDate: getLagosDateString(trip.startTime),
+      };
+    });
+
+    res.json({
+      date: (date as string) || getLagosDateString(),
+      summary: {
+        totalTrips: enriched.length,
+        activeTrips: enriched.filter((trip) => trip.status === "Active").length,
+        completedTrips: enriched.filter((trip) => trip.status === "Completed").length,
+        pausedTrips: enriched.filter((trip) => trip.status === "Paused").length,
+        totalDistance: enriched.reduce((sum, trip) => sum + (trip.totalDistance || 0), 0),
+      },
+      trips: enriched,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to load trip dashboard summary" });
   }
 });
 

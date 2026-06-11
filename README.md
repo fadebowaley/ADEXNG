@@ -128,11 +128,32 @@ Follow these instructions when monitoring and managing operations from the comma
 Initialize environment configurations inside your system root directory. Ensure a `.env` file exists with relevant options. Refer to `.env.example` configurations for guidelines:
 
 ```env
-# Example Env Variables Setup
-PORT=3000
+# Core runtime
 NODE_ENV=development
-# Add secure DB, OAuth, or model keys as requested in .env.example
+PORT=3001
+APP_URL=http://localhost:3001
+MONGODB_URI=mongodb://mongodb:27017/adexng
+
+# Security
+JWT_SECRET=replace-with-a-long-random-jwt-secret
+PASSWORD_SALT=replace-with-a-long-random-password-salt
+
+# Notifications
+SMTP_HOST=smtp.example.com
+SMTP_USER=
+SMTP_PASSWORD=
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_PHONE_NUMBER=
+
+# Uploads
+UPLOAD_PROVIDER=local
+AWS_S3_BUCKET=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
 ```
+
+The repository now includes both `.env.example` and a local `.env` template. Replace placeholder values before deploying. The current runtime reads configuration through a central env loader, so Docker and direct Node startup use the same values.
 
 ---
 
@@ -149,10 +170,10 @@ NODE_ENV=development
    ```bash
    npm run dev
    ```
-   * *Note*: The dev server binds itself automatically onto `http://localhost:3000` via our nginx container mappings. Avoid altering the startup port.
+   * *Note*: The default app URL is `http://localhost:3001` unless overridden in `.env`.
 
 3. **Verify App Live State**:
-   Open a browser to `http://localhost:3000` or check the designated URL dashboard indicators to explore your frontend applet.
+   Open a browser to `http://localhost:3001` or check the designated URL dashboard indicators to explore your frontend applet.
 
 ---
 
@@ -171,6 +192,11 @@ We use Node-native esbuild configurations to bundle TypeScript modules before pr
    Launch the compiled enterprise production bundle:
    ```bash
    npm start
+   ```
+
+   Or rebuild the Docker stack with the new environment file:
+   ```bash
+   docker compose up --build -d
    ```
 
 3. **Verify and Audit Lint Formats**:

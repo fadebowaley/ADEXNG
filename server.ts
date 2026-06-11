@@ -11,10 +11,12 @@ import locationRoutes from "./src/server/locationRoutes";
 import tripRoutes from "./src/server/tripRoutes";
 import vehicleRoutes from "./src/server/vehicleRoutes";
 import { JsonDb, connectDb } from "./src/db/jsonDb";
+import { env, isProduction } from "./src/config/env";
+import { authenticateToken } from "./src/server/authMiddleware";
 
 const app = express();
 const server = http.createServer(app);
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3001;
+const PORT = env.port;
 
 // Database initialization is handled asynchronously during boot
 
@@ -42,7 +44,7 @@ app.use("/trips", tripRoutes);
 app.use("/api/trips", tripRoutes);
 
 // Configure local uploads folder storage
-const uploadDir = path.join(process.cwd(), "uploads");
+const uploadDir = path.join(process.cwd(), env.uploadDir);
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -60,20 +62,24 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+  limits: { fileSize: env.uploadMaxFileSizeMb * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!env.uploadAllowedMimeTypes.includes(file.mimetype)) {
+      cb(new Error("Unsupported file type"));
+      return;
+    }
+    cb(null, true);
+  }
 });
 
-// Serve uploads folder statically
-app.use("/uploads", express.static(uploadDir));
-
 // Route to handle receipt image/pdf uploads
-app.post("/api/upload", upload.single("file"), (req: Request, res: Response): void => {
+app.post("/api/upload", authenticateToken, upload.single("file"), (req: Request, res: Response): void => {
   try {
     if (!req.file) {
       res.status(400).json({ error: "Please provide a file attachment to upload" });
       return;
     }
-    const fileUrl = `/uploads/${req.file.filename}`;
+    const fileUrl = `/api/uploads/${req.file.filename}`;
     res.status(201).json({
       message: "File uploaded successfully",
       url: fileUrl,
@@ -84,13 +90,24 @@ app.post("/api/upload", upload.single("file"), (req: Request, res: Response): vo
   }
 });
 
-// Simple healthcheck
-app.get("/api/health", (req: Request, res: Response) => {
-  res.json({ status: "healthy", tenant: "tenant_default", time: new Date().toISOString() });
+app.get("/api/uploads/:filename", authenticateToken, (req: Request, res: Response): void => {
+  const targetFile = path.join(uploadDir, path.basename(req.params.filename));
+  if (!fs.existsSync(targetFile)) {
+    res.status(404).json({ error: "File not found" });
+    return;
+  }
+  res.sendFile(targetFile);
 });
 
-// Configure Frontend integration based on Mode
-const isProduction = process.env.NODE_ENV === "production";
+app.get("/api/health", (req: Request, res: Response) => {
+  res.json({
+    status: "healthy",
+    tenant: env.tenantId,
+    time: new Date().toISOString(),
+    uploadProvider: env.uploadProvider,
+    notificationsEnabled: env.notificationsEnabled,
+  });
+});
 
 async function setupFrontend() {
   if (!isProduction) {
@@ -126,6 +143,15 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 
 connectDb()
   .then(() => {
+    console.log("Runtime configuration loaded.", {
+      nodeEnv: env.nodeEnv,
+      port: env.port,
+      uploadProvider: env.uploadProvider,
+      notificationsEnabled: env.notificationsEnabled,
+      emailNotificationsEnabled: env.emailNotificationsEnabled,
+      smsNotificationsEnabled: env.smsNotificationsEnabled,
+      appUrl: env.appUrl,
+    });
     setupFrontend().then(() => {
       server.listen(PORT, "0.0.0.0", () => {
         console.log(`=======================================================`);

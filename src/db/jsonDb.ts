@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { MongoClient, Db } from "mongodb";
-import { User, Driver, DailyOperation, AuditLog, Vehicle, DriverLocation, Trip } from "../types";
+import { User, Driver, DailyOperation, AuditLog, Vehicle, DriverLocation, Trip, PasswordResetToken } from "../types";
+import { env } from "../config/env";
 
 interface DatabaseSchema {
   users: User[];
@@ -10,15 +11,35 @@ interface DatabaseSchema {
   vehicles: Vehicle[];
   driverLocations: DriverLocation[];
   trips: Trip[];
+  passwordResetTokens: PasswordResetToken[];
 }
 
-// Password utility using standard Node crypto
-export const hashPassword = (password: string): string => {
-  const salt = "driver_ops_manager_salt_987";
-  return crypto.createHmac("sha256", salt).update(password).digest("hex");
+const legacyHashPassword = (password: string): string => {
+  return crypto.createHmac("sha256", env.legacyPasswordSalt).update(password).digest("hex");
 };
 
-const DEFAULT_TENANT_ID = "tenant_default";
+// Password utility using Node scrypt with per-password random salt
+export const hashPassword = (password: string): string => {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derivedKey = crypto.scryptSync(password, `${env.passwordSalt}:${salt}`, 64).toString("hex");
+  return `scrypt$${salt}$${derivedKey}`;
+};
+
+export const verifyPassword = (password: string, passwordHash?: string): boolean => {
+  if (!passwordHash) return false;
+
+  if (passwordHash.startsWith("scrypt$")) {
+    const [, salt, hash] = passwordHash.split("$");
+    if (!salt || !hash) return false;
+    const derivedKey = crypto.scryptSync(password, `${env.passwordSalt}:${salt}`, 64).toString("hex");
+    return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(derivedKey, "hex"));
+  }
+
+  const legacyHash = legacyHashPassword(password);
+  return crypto.timingSafeEqual(Buffer.from(passwordHash), Buffer.from(legacyHash));
+};
+
+const DEFAULT_TENANT_ID = env.tenantId;
 
 const getYesterdayStr = (): string => {
   const d = new Date();
@@ -237,7 +258,8 @@ const getInitialSeedData = (): DatabaseSchema => {
     auditLogs, 
     vehicles, 
     driverLocations: [], 
-    trips: [] 
+    trips: [],
+    passwordResetTokens: [],
   };
 };
 
@@ -245,7 +267,7 @@ let mongoClient: MongoClient | null = null;
 let mongoDb: Db | null = null;
 
 export const connectDb = async () => {
-  const uri = process.env.MONGODB_URI || "mongodb://localhost:27017/adexng";
+  const uri = env.mongoDbUri;
   console.log(`Connecting to MongoDB at URI: ${uri}`);
   mongoClient = await MongoClient.connect(uri);
   mongoDb = mongoClient.db();
@@ -261,13 +283,14 @@ export class JsonDb {
     auditLogs: [],
     vehicles: [],
     driverLocations: [],
-    trips: []
+    trips: [],
+    passwordResetTokens: [],
   };
 
   public static async loadCache() {
     if (!mongoDb) throw new Error("Database not connected");
 
-    const collections = ["users", "drivers", "dailyOperations", "auditLogs", "vehicles", "driverLocations", "trips"];
+    const collections = ["users", "drivers", "dailyOperations", "auditLogs", "vehicles", "driverLocations", "trips", "passwordResetTokens"];
     
     // Seed database if empty
     const usersCount = await mongoDb.collection("users").countDocuments();
@@ -293,6 +316,11 @@ export class JsonDb {
 
   private static get(): DatabaseSchema {
     return this.cachedData;
+  }
+
+  private static requireDb(): Db {
+    if (!mongoDb) throw new Error("Database not connected");
+    return mongoDb;
   }
 
   // Generic audit logging tool
@@ -332,6 +360,25 @@ export class JsonDb {
     findOne: (filter: Partial<User>): User | null => {
       const results = JsonDb.users.find(filter);
       return results.length > 0 ? results[0] : null;
+    },
+
+    insertOneStrict: async (user: Omit<User, "_id" | "createdAt" | "updatedAt">): Promise<User> => {
+      const db = JsonDb.get();
+      const existing = db.users.find((u) => u.email.toLowerCase() === user.email.toLowerCase() && u.tenantId === user.tenantId);
+      if (existing) {
+        throw new Error(`User with email ${user.email} already exists`);
+      }
+
+      const newUser: User = {
+        ...user,
+        _id: "user_" + Math.random().toString(36).substr(2, 9),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      await JsonDb.requireDb().collection("users").insertOne(newUser as any);
+      db.users.push(newUser);
+      return newUser;
     },
 
     insertOne: (user: Omit<User, "_id" | "createdAt" | "updatedAt">): User => {
@@ -375,6 +422,22 @@ export class JsonDb {
           console.error("Failed background write to MongoDB users update:", err);
         });
       }
+      return updatedUser;
+    },
+
+    updateOneStrict: async (id: string, updates: Partial<User>): Promise<User | null> => {
+      const db = JsonDb.get();
+      const idx = db.users.findIndex((u) => u._id === id);
+      if (idx === -1) return null;
+
+      const updatedUser = {
+        ...db.users[idx],
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await JsonDb.requireDb().collection("users").replaceOne({ _id: id as any }, updatedUser as any);
+      db.users[idx] = updatedUser;
       return updatedUser;
     }
   };
@@ -422,6 +485,25 @@ export class JsonDb {
       return newDriver;
     },
 
+    insertOneStrict: async (driver: Omit<Driver, "_id" | "createdAt" | "updatedAt">): Promise<Driver> => {
+      const db = JsonDb.get();
+      const existing = db.drivers.find((d) => d.driverCode === driver.driverCode && d.tenantId === driver.tenantId);
+      if (existing) {
+        throw new Error(`Driver with code ${driver.driverCode} already exists in this tenant`);
+      }
+
+      const newDriver: Driver = {
+        ...driver,
+        _id: "drv_" + Math.random().toString(36).substr(2, 9),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      await JsonDb.requireDb().collection("drivers").insertOne(newDriver as any);
+      db.drivers.push(newDriver);
+      return newDriver;
+    },
+
     updateOne: (id: string, updates: Partial<Driver>): Driver | null => {
       const db = JsonDb.get();
       const idx = db.drivers.findIndex((d) => d._id === id);
@@ -439,6 +521,22 @@ export class JsonDb {
           console.error("Failed background write to MongoDB drivers update:", err);
         });
       }
+      return updatedDriver;
+    },
+
+    updateOneStrict: async (id: string, updates: Partial<Driver>): Promise<Driver | null> => {
+      const db = JsonDb.get();
+      const idx = db.drivers.findIndex((d) => d._id === id);
+      if (idx === -1) return null;
+
+      const updatedDriver = {
+        ...db.drivers[idx],
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await JsonDb.requireDb().collection("drivers").replaceOne({ _id: id as any }, updatedDriver as any);
+      db.drivers[idx] = updatedDriver;
       return updatedDriver;
     }
   };
@@ -510,6 +608,43 @@ export class JsonDb {
       return newOp;
     },
 
+    insertOneStrict: async (op: Omit<DailyOperation, "_id" | "createdAt" | "updatedAt">): Promise<DailyOperation> => {
+      const db = JsonDb.get();
+      const existing = db.dailyOperations.find(
+        (o) => o.driverId === op.driverId && o.date === op.date && o.tenantId === op.tenantId
+      );
+      if (existing) {
+        throw new Error(`A record already exists for driver on date ${op.date}`);
+      }
+
+      const uberPay = Math.max(0, op.income.uberPay || 0);
+      const offlinePay = Math.max(0, op.income.offlinePay || 0);
+      const totalIncome = uberPay + offlinePay;
+      const fuel = Math.max(0, op.expenses.fuel || 0);
+      const otherExpenses = Math.max(0, op.expenses.otherExpenses || 0);
+      const totalExpenses = fuel + otherExpenses;
+      const earnings = totalIncome - totalExpenses;
+      const cashCollected = Math.max(0, op.cash.cashCollected || 0);
+      const cashDeposit = Math.max(0, op.cash.cashDeposit || 0);
+      const cashBefore = Math.max(0, op.cash.cashBefore || 0);
+      const cashInHand = cashCollected - cashDeposit + cashBefore;
+
+      const newOp: DailyOperation = {
+        ...op,
+        _id: "op_" + Math.random().toString(36).substr(2, 9),
+        income: { uberPay, offlinePay, totalIncome },
+        expenses: { fuel, otherExpenses, totalExpenses },
+        cash: { cashCollected, cashDeposit, cashBefore, cashInHand },
+        earnings,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      await JsonDb.requireDb().collection("dailyOperations").insertOne(newOp as any);
+      db.dailyOperations.push(newOp);
+      return newOp;
+    },
+
     updateOne: (id: string, updates: Partial<DailyOperation>): DailyOperation | null => {
       const db = JsonDb.get();
       const idx = db.dailyOperations.findIndex((o) => o._id === id);
@@ -550,6 +685,39 @@ export class JsonDb {
           console.error("Failed background write to MongoDB dailyOperations update:", err);
         });
       }
+      return updatedOp;
+    },
+
+    updateOneStrict: async (id: string, updates: Partial<DailyOperation>): Promise<DailyOperation | null> => {
+      const db = JsonDb.get();
+      const idx = db.dailyOperations.findIndex((o) => o._id === id);
+      if (idx === -1) return null;
+
+      const current = db.dailyOperations[idx];
+      const merged = { ...current, ...updates };
+      const uberPay = Math.max(0, merged.income.uberPay || 0);
+      const offlinePay = Math.max(0, merged.income.offlinePay || 0);
+      const totalIncome = uberPay + offlinePay;
+      const fuel = Math.max(0, merged.expenses.fuel || 0);
+      const otherExpenses = Math.max(0, merged.expenses.otherExpenses || 0);
+      const totalExpenses = fuel + otherExpenses;
+      const earnings = totalIncome - totalExpenses;
+      const cashCollected = Math.max(0, merged.cash.cashCollected || 0);
+      const cashDeposit = Math.max(0, merged.cash.cashDeposit || 0);
+      const cashBefore = Math.max(0, merged.cash.cashBefore || 0);
+      const cashInHand = cashCollected - cashDeposit + cashBefore;
+
+      const updatedOp: DailyOperation = {
+        ...merged,
+        income: { uberPay, offlinePay, totalIncome },
+        expenses: { fuel, otherExpenses, totalExpenses },
+        cash: { cashCollected, cashDeposit, cashBefore, cashInHand },
+        earnings,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await JsonDb.requireDb().collection("dailyOperations").replaceOne({ _id: id as any }, updatedOp as any);
+      db.dailyOperations[idx] = updatedOp;
       return updatedOp;
     },
 
@@ -598,6 +766,47 @@ export class JsonDb {
     }
   };
 
+  public static passwordResetTokens = {
+    find: (filter: Partial<PasswordResetToken> = {}): PasswordResetToken[] => {
+      const all = JsonDb.get().passwordResetTokens || [];
+      return all.filter((token) => {
+        for (const key in filter) {
+          if (token[key as keyof PasswordResetToken] !== filter[key as keyof PasswordResetToken]) {
+            return false;
+          }
+        }
+        return true;
+      });
+    },
+    findOne: (filter: Partial<PasswordResetToken>): PasswordResetToken | null => {
+      const results = JsonDb.passwordResetTokens.find(filter);
+      return results.length > 0 ? results[0] : null;
+    },
+    insertOneStrict: async (token: Omit<PasswordResetToken, "_id" | "createdAt">): Promise<PasswordResetToken> => {
+      const db = JsonDb.get();
+      const newToken: PasswordResetToken = {
+        ...token,
+        _id: "prt_" + Math.random().toString(36).substr(2, 9),
+        createdAt: new Date().toISOString(),
+      };
+      await JsonDb.requireDb().collection("passwordResetTokens").insertOne(newToken as any);
+      db.passwordResetTokens.unshift(newToken);
+      return newToken;
+    },
+    updateOneStrict: async (id: string, updates: Partial<PasswordResetToken>): Promise<PasswordResetToken | null> => {
+      const db = JsonDb.get();
+      const idx = db.passwordResetTokens.findIndex((token) => token._id === id);
+      if (idx === -1) return null;
+      const updatedToken = {
+        ...db.passwordResetTokens[idx],
+        ...updates,
+      };
+      await JsonDb.requireDb().collection("passwordResetTokens").replaceOne({ _id: id as any }, updatedToken as any);
+      db.passwordResetTokens[idx] = updatedToken;
+      return updatedToken;
+    }
+  };
+
   // --- COLLECTION: vehicles ---
   public static vehicles = {
     find: (filter: Partial<Vehicle> = {}): Vehicle[] => {
@@ -633,6 +842,19 @@ export class JsonDb {
       }
       return newVehicle;
     },
+    insertOneStrict: async (vehicle: Omit<Vehicle, "_id" | "createdAt" | "updatedAt">): Promise<Vehicle> => {
+      const db = JsonDb.get();
+      if (!db.vehicles) db.vehicles = [];
+      const newVehicle: Vehicle = {
+        ...vehicle,
+        _id: "vh_" + Math.random().toString(36).substr(2, 9),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await JsonDb.requireDb().collection("vehicles").insertOne(newVehicle as any);
+      db.vehicles.push(newVehicle);
+      return newVehicle;
+    },
     updateOne: (id: string, updates: Partial<Vehicle>): Vehicle | null => {
       const db = JsonDb.get();
       if (!db.vehicles) db.vehicles = [];
@@ -650,6 +872,20 @@ export class JsonDb {
           console.error("Failed background write to MongoDB vehicles update:", err);
         });
       }
+      return updated;
+    },
+    updateOneStrict: async (id: string, updates: Partial<Vehicle>): Promise<Vehicle | null> => {
+      const db = JsonDb.get();
+      if (!db.vehicles) db.vehicles = [];
+      const idx = db.vehicles.findIndex((v) => v._id === id);
+      if (idx === -1) return null;
+      const updated = {
+        ...db.vehicles[idx],
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      };
+      await JsonDb.requireDb().collection("vehicles").replaceOne({ _id: id as any }, updated as any);
+      db.vehicles[idx] = updated;
       return updated;
     }
   };
@@ -725,6 +961,19 @@ export class JsonDb {
       }
       return newTrip;
     },
+    insertOneStrict: async (trip: Omit<Trip, "_id" | "createdAt" | "updatedAt">): Promise<Trip> => {
+      const db = JsonDb.get();
+      if (!db.trips) db.trips = [];
+      const newTrip: Trip = {
+        ...trip,
+        _id: "trip_" + Math.random().toString(36).substr(2, 9),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await JsonDb.requireDb().collection("trips").insertOne(newTrip as any);
+      db.trips.push(newTrip);
+      return newTrip;
+    },
     updateOne: (id: string, updates: Partial<Trip>): Trip | null => {
       const db = JsonDb.get();
       if (!db.trips) db.trips = [];
@@ -742,6 +991,20 @@ export class JsonDb {
           console.error("Failed background write to MongoDB trips update:", err);
         });
       }
+      return updated;
+    },
+    updateOneStrict: async (id: string, updates: Partial<Trip>): Promise<Trip | null> => {
+      const db = JsonDb.get();
+      if (!db.trips) db.trips = [];
+      const idx = db.trips.findIndex((t) => t._id === id);
+      if (idx === -1) return null;
+      const updated = {
+        ...db.trips[idx],
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      };
+      await JsonDb.requireDb().collection("trips").replaceOne({ _id: id as any }, updated as any);
+      db.trips[idx] = updated;
       return updated;
     }
   };

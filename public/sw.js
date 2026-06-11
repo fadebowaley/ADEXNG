@@ -1,7 +1,5 @@
-const CACHE_NAME = "adexng-cache-v2";
+const CACHE_NAME = "adexng-cache-v3";
 const ASSETS_TO_CACHE = [
-  "/",
-  "/index.html",
   "/manifest.json",
   "/adexng_logo.png",
   "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
@@ -39,17 +37,27 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
+  if (e.request.mode === "navigate") {
+    e.respondWith(
+      fetch(e.request)
+        .then((response) => {
+          const cloned = response.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put("/", cloned);
+          });
+          return response;
+        })
+        .catch(() => caches.match("/") || caches.match("/index.html"))
+    );
+    return;
+  }
+
   e.respondWith(
     caches.match(e.request).then((cachedResponse) => {
       if (cachedResponse) {
         return cachedResponse;
       }
-      return fetch(e.request).catch(() => {
-        // Fallback for offline mode on navigation requests
-        if (e.request.mode === "navigate") {
-          return caches.match("/index.html");
-        }
-      });
+      return fetch(e.request);
     })
   );
 });

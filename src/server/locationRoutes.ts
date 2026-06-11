@@ -2,6 +2,8 @@ import { Router, Request, Response } from "express";
 import { JsonDb } from "../db/jsonDb";
 import { authenticateToken, requireAdmin } from "./authMiddleware";
 import { DriverLocation } from "../types";
+import { env } from "../config/env";
+import { getLagosDateString } from "../utils/lagosDate";
 
 const router = Router();
 
@@ -141,7 +143,7 @@ router.get("/live", requireAdmin, (req: Request, res: Response): void => {
       const vehicle = JsonDb.vehicles.findOne({ driverId: driver._id, tenantId }) || 
                       JsonDb.vehicles.findOne({ driverId: driver._id });
       
-      const todayStr = new Date().toISOString().split("T")[0];
+      const todayStr = getLagosDateString();
       const todayOp = JsonDb.dailyOperations.findOne({ driverId: driver._id, date: todayStr, tenantId });
 
       // Determine movement status based on timeout (5 minutes = Offline)
@@ -160,6 +162,7 @@ router.get("/live", requireAdmin, (req: Request, res: Response): void => {
 
       // Check active trip
       const activeTrips = JsonDb.trips.find({ driverId: driver._id, status: "Active", tenantId });
+      const activeTrip = activeTrips.length > 0 ? activeTrips[activeTrips.length - 1] : null;
       const currentTripStatus = activeTrips.length > 0 ? "On Trip" : "Idle";
 
       return {
@@ -175,6 +178,7 @@ router.get("/live", requireAdmin, (req: Request, res: Response): void => {
         lastUpdated,
         movementStatus: currentStatus,
         tripStatus: currentTripStatus,
+        activeTripId: activeTrip?._id,
         todayEarningsSum: todayOp ? todayOp.earnings : 0,
         todayCashInHand: todayOp ? todayOp.cash.cashInHand : 0,
       };
@@ -184,6 +188,14 @@ router.get("/live", requireAdmin, (req: Request, res: Response): void => {
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
+});
+
+router.get("/map-config", requireAdmin, (req: Request, res: Response): void => {
+  res.json({
+    provider: "google-maps",
+    apiKey: env.googleMapsApiKey || null,
+    configured: Boolean(env.googleMapsApiKey),
+  });
 });
 
 // GET /locations/driver/:driverId - Latest location & history log for specific driver

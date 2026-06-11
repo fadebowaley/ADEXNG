@@ -155,7 +155,7 @@ router.get("/:id", (req: Request, res: Response): void => {
 });
 
 // POST /daily-operations (Submit/Draft a report)
-router.post("/", (req: Request, res: Response): void => {
+router.post("/", async (req: Request, res: Response): Promise<void> => {
   try {
     const authUser = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -207,7 +207,7 @@ router.post("/", (req: Request, res: Response): void => {
       newOpStructured.submittedAt = new Date().toISOString();
     }
 
-    const saved = JsonDb.dailyOperations.insertOne(newOpStructured);
+    const saved = await JsonDb.dailyOperations.insertOneStrict(newOpStructured);
     JsonDb.log(
       authUser.userId,
       "OPERATION_CREATE",
@@ -225,7 +225,7 @@ router.post("/", (req: Request, res: Response): void => {
 });
 
 // PATCH /daily-operations/:id (Update operation worksheet)
-router.patch("/:id", (req: Request, res: Response): void => {
+router.patch("/:id", async (req: Request, res: Response): Promise<void> => {
   try {
     const authUser = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -237,15 +237,15 @@ router.patch("/:id", (req: Request, res: Response): void => {
       return;
     }
 
-    // Authorization constraints: Drivers can only edit their own, and only if status is Draft or Rejected.
+    // Authorization constraints: Drivers can only edit their own, and not after approval.
     if (authUser.role === "Driver") {
       const driverProfile = JsonDb.drivers.findOne({ userId: authUser.userId, tenantId });
       if (!driverProfile || op.driverId !== driverProfile._id) {
         res.status(403).json({ error: "Access denied: Cannot edit other driver's records" });
         return;
       }
-      if (op.status !== "Draft" && op.status !== "Rejected") {
-        res.status(400).json({ error: "You can only edit daily records in 'Draft' or 'Rejected' state" });
+      if (op.status === "Approved") {
+        res.status(400).json({ error: "Approved daily records can no longer be edited" });
         return;
       }
     }
@@ -279,7 +279,7 @@ router.patch("/:id", (req: Request, res: Response): void => {
       updatedData.submittedAt = new Date().toISOString();
     }
 
-    const result = JsonDb.dailyOperations.updateOne(id, updatedData);
+    const result = await JsonDb.dailyOperations.updateOneStrict(id, updatedData);
     JsonDb.log(
       authUser.userId,
       "OPERATION_UPDATE",
@@ -297,7 +297,7 @@ router.patch("/:id", (req: Request, res: Response): void => {
 });
 
 // POST /daily-operations/:id/submit
-router.post("/:id/submit", (req: Request, res: Response): void => {
+router.post("/:id/submit", async (req: Request, res: Response): Promise<void> => {
   try {
     const authUser = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -317,7 +317,7 @@ router.post("/:id/submit", (req: Request, res: Response): void => {
       }
     }
 
-    const updated = JsonDb.dailyOperations.updateOne(id, {
+    const updated = await JsonDb.dailyOperations.updateOneStrict(id, {
       status: "Submitted",
       submittedAt: new Date().toISOString(),
     });
@@ -330,7 +330,7 @@ router.post("/:id/submit", (req: Request, res: Response): void => {
 });
 
 // POST /daily-operations/:id/approve (Admin only)
-router.post("/:id/approve", requireAdmin, (req: Request, res: Response): void => {
+router.post("/:id/approve", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -342,7 +342,7 @@ router.post("/:id/approve", requireAdmin, (req: Request, res: Response): void =>
       return;
     }
 
-    const updated = JsonDb.dailyOperations.updateOne(id, {
+    const updated = await JsonDb.dailyOperations.updateOneStrict(id, {
       status: "Approved",
       reviewedBy: admin.email,
       reviewedAt: new Date().toISOString(),
@@ -359,7 +359,7 @@ router.post("/:id/approve", requireAdmin, (req: Request, res: Response): void =>
 });
 
 // POST /daily-operations/:id/reject (Admin only)
-router.post("/:id/reject", requireAdmin, (req: Request, res: Response): void => {
+router.post("/:id/reject", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -377,7 +377,7 @@ router.post("/:id/reject", requireAdmin, (req: Request, res: Response): void => 
       return;
     }
 
-    const updated = JsonDb.dailyOperations.updateOne(id, {
+    const updated = await JsonDb.dailyOperations.updateOneStrict(id, {
       status: "Rejected",
       reviewedBy: admin.email,
       reviewedAt: new Date().toISOString(),

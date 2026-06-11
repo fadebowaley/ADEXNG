@@ -1,12 +1,15 @@
 import { Router, Request, Response } from "express";
-import { JsonDb, hashPassword } from "../db/jsonDb";
+import crypto from "crypto";
+import { JsonDb, hashPassword, verifyPassword } from "../db/jsonDb";
 import { JwtUtil } from "../utils/jwt";
 import { authenticateToken } from "./authMiddleware";
+import { env } from "../config/env";
 
 const router = Router();
+const RESET_TOKEN_TTL_MS = 1000 * 60 * 30;
 
 // POST /auth/login
-router.post("/login", (req: Request, res: Response): void => {
+router.post("/login", async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password, tenantId } = req.body;
     const activeTenant = tenantId || "tenant_default";
@@ -16,10 +19,9 @@ router.post("/login", (req: Request, res: Response): void => {
       return;
     }
 
-    const hashed = hashPassword(password);
     const user = JsonDb.users.findOne({ email: email.toLowerCase() });
 
-    if (!user || user.passwordHash !== hashed) {
+    if (!user || !verifyPassword(password, user.passwordHash)) {
       // Log failed attempt of login (audit logs)
       JsonDb.log("system", "FAILED_LOGIN", `Failed login attempt for ${email}`, activeTenant);
       res.status(401).json({ error: "Invalid email or password" });
@@ -29,6 +31,12 @@ router.post("/login", (req: Request, res: Response): void => {
     if (!user.isActive) {
       res.status(403).json({ error: "Your account has been deactivated" });
       return;
+    }
+
+    if (user.passwordHash && !user.passwordHash.startsWith("scrypt$")) {
+      await JsonDb.users.updateOneStrict(user._id, {
+        passwordHash: hashPassword(password),
+      });
     }
 
     // Generate JWT payload
@@ -77,7 +85,7 @@ router.post("/logout", authenticateToken, (req: Request, res: Response) => {
 });
 
 // POST /auth/forgot-password
-router.post("/forgot-password", (req: Request, res: Response): void => {
+router.post("/forgot-password", async (req: Request, res: Response): Promise<void> => {
   try {
     const { email } = req.body;
     if (!email) {
@@ -86,31 +94,83 @@ router.post("/forgot-password", (req: Request, res: Response): void => {
     }
 
     const user = JsonDb.users.findOne({ email: email.toLowerCase() });
+    const genericMessage = env.emailNotificationsEnabled
+      ? "If this email exists in our records, password reset instructions have been queued for delivery."
+      : "If this email exists in our records, a password reset token has been generated for support-assisted delivery.";
+
     if (!user) {
-      // Respond with fake success for privacy security
-      res.json({ message: "If this email exists in our records, a password reset instruction has been sent or password has been reset to driver123 or admin123" });
+      res.json({ message: genericMessage });
       return;
     }
 
-    // Reset password to default for demo purposes & log activity
-    const defaultPassword = user.role === "Admin" ? "admin123" : "driver123";
-    JsonDb.users.updateOne(user._id, {
-      passwordHash: hashPassword(defaultPassword),
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS).toISOString();
+
+    await JsonDb.passwordResetTokens.insertOneStrict({
+      userId: user._id,
+      tokenHash,
+      expiresAt,
+      tenantId: user.tenantId,
     });
 
-    JsonDb.log(user._id, "FORGOT_PASSWORD_RESET", `Password reset requested, temporary password set to default`, user.tenantId);
+    JsonDb.log(user._id, "FORGOT_PASSWORD_RESET_REQUEST", "Password reset token issued", user.tenantId);
 
     res.json({
-      message: "Password reset complete. Your temporary password is: " + defaultPassword + ". Please change it upon logging in.",
-      temporaryPassword: defaultPassword
+      message: genericMessage,
+      resetToken: env.nodeEnv === "development" ? rawToken : undefined,
+      expiresAt: env.nodeEnv === "development" ? expiresAt : undefined,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || "Failed password recovery process" });
   }
 });
 
+// POST /auth/reset-password
+router.post("/reset-password", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { token, newPassword } = req.body;
+
+    if (!token || !newPassword) {
+      res.status(400).json({ error: "Reset token and new password are required" });
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      res.status(400).json({ error: "New password must be at least 8 characters long" });
+      return;
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const resetRecord = JsonDb.passwordResetTokens.findOne({ tokenHash });
+
+    if (!resetRecord || resetRecord.consumedAt || new Date(resetRecord.expiresAt).getTime() < Date.now()) {
+      res.status(400).json({ error: "Reset token is invalid or expired" });
+      return;
+    }
+
+    const user = JsonDb.users.findOne({ _id: resetRecord.userId });
+    if (!user) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+
+    await JsonDb.users.updateOneStrict(user._id, {
+      passwordHash: hashPassword(newPassword),
+    });
+    await JsonDb.passwordResetTokens.updateOneStrict(resetRecord._id, {
+      consumedAt: new Date().toISOString(),
+    });
+
+    JsonDb.log(user._id, "PASSWORD_RESET_COMPLETE", "Password reset completed with token", user.tenantId);
+    res.json({ message: "Password reset successfully" });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to reset password" });
+  }
+});
+
 // POST /auth/change-password
-router.post("/change-password", authenticateToken, (req: Request, res: Response): void => {
+router.post("/change-password", authenticateToken, async (req: Request, res: Response): Promise<void> => {
   try {
     const authUser = (req as any).user;
     const { currentPassword, newPassword } = req.body;
@@ -126,18 +186,17 @@ router.post("/change-password", authenticateToken, (req: Request, res: Response)
       return;
     }
 
-    const currentHashed = hashPassword(currentPassword);
-    if (user.passwordHash !== currentHashed) {
+    if (!verifyPassword(currentPassword, user.passwordHash)) {
       res.status(401).json({ error: "Incorrect current password" });
       return;
     }
 
-    if (newPassword.length < 6) {
-      res.status(400).json({ error: "New password must be at least 6 characters long" });
+    if (newPassword.length < 8) {
+      res.status(400).json({ error: "New password must be at least 8 characters long" });
       return;
     }
 
-    JsonDb.users.updateOne(user._id, {
+    await JsonDb.users.updateOneStrict(user._id, {
       passwordHash: hashPassword(newPassword),
     });
 

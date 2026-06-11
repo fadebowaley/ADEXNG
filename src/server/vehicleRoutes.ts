@@ -97,7 +97,7 @@ router.get("/:id", (req: Request, res: Response): void => {
 });
 
 // POST /vehicles (Admin only)
-router.post("/", requireAdmin, (req: Request, res: Response): void => {
+router.post("/", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId || "tenant_default";
@@ -115,7 +115,7 @@ router.post("/", requireAdmin, (req: Request, res: Response): void => {
       return;
     }
 
-    const newVehicle = JsonDb.vehicles.insertOne({
+    const newVehicle = await JsonDb.vehicles.insertOneStrict({
       driverId: driverId || "",
       vehicleNumber: vehicleNumber.toUpperCase(),
       vehicleType,
@@ -136,7 +136,7 @@ router.post("/", requireAdmin, (req: Request, res: Response): void => {
 });
 
 // PATCH /vehicles/:id (Admin only)
-router.patch("/:id", requireAdmin, (req: Request, res: Response): void => {
+router.patch("/:id", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId || "tenant_default";
@@ -156,13 +156,13 @@ router.patch("/:id", requireAdmin, (req: Request, res: Response): void => {
     if (driverId !== undefined) updates.driverId = driverId;
     if (isActive !== undefined) updates.isActive = isActive;
 
-    const updated = JsonDb.vehicles.updateOne(vehicleId, updates);
+    const updated = await JsonDb.vehicles.updateOneStrict(vehicleId, updates);
 
     // Also update driver's vehicle assignment if assigned
     if (driverId && isActive !== false) {
       const driver = JsonDb.drivers.findOne({ _id: driverId, tenantId });
       if (driver && driver.vehicleNumber !== vehicle.vehicleNumber) {
-        JsonDb.drivers.updateOne(driverId, { vehicleNumber: (vehicleNumber || vehicle.vehicleNumber).toUpperCase() });
+        await JsonDb.drivers.updateOneStrict(driverId, { vehicleNumber: (vehicleNumber || vehicle.vehicleNumber).toUpperCase() });
       }
     }
 
@@ -178,7 +178,7 @@ router.patch("/:id", requireAdmin, (req: Request, res: Response): void => {
 });
 
 // DELETE /vehicles/:id (Admin only - deactivate/safe remove)
-router.delete("/:id", requireAdmin, (req: Request, res: Response): void => {
+router.delete("/:id", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId || "tenant_default";
@@ -190,7 +190,7 @@ router.delete("/:id", requireAdmin, (req: Request, res: Response): void => {
       return;
     }
 
-    JsonDb.vehicles.updateOne(vehicleId, { isActive: false });
+    await JsonDb.vehicles.updateOneStrict(vehicleId, { isActive: false });
 
     JsonDb.log(admin.userId, "VEHICLE_DISABLE", `Deactivated vehicle ${vehicle.vehicleNumber}`, tenantId);
 

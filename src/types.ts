@@ -97,6 +97,16 @@ export interface AuditLog {
   tenantId: string;
 }
 
+export interface PasswordResetToken {
+  _id: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  consumedAt?: string;
+  createdAt: string;
+  tenantId: string;
+}
+
 export interface Vehicle {
   _id: string;
   driverId: string;
@@ -155,4 +165,129 @@ export interface Trip {
   tenantId: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface WeeklyEarningsPoint {
+  date: string;
+  label: string;
+  earnings: number;
+  isApproved: boolean;
+}
+
+export interface MonthlyEarningsStanding {
+  rank: number | null;
+  totalDriversRanked: number;
+  topEarnings: number;
+  driverEarnings: number;
+}
+
+export interface TopEarnerEntry {
+  driverId: string;
+  driverName: string;
+  driverCode?: string;
+  vehicleNumber?: string;
+  earnings: number;
+  rank: number;
+}
+
+export interface DriverEarningsSnapshot {
+  date: string;
+  weekStart: string;
+  weekEnd: string;
+  monthStart: string;
+  monthEnd: string;
+  todayApprovedEarnings: number;
+  todaySubmittedEarnings: number;
+  weekToDateEarnings: number;
+  monthToDateEarnings: number;
+  weeklyBonusEligibleBase: number;
+  monthlyBestDay: { date: string; earnings: number } | null;
+  monthlyRank: MonthlyEarningsStanding;
+  weekProgress: WeeklyEarningsPoint[];
+  latestSubmission: {
+    _id: string;
+    date: string;
+    status: SubmissionStatus;
+    earnings: number;
+    submittedAt?: string;
+  } | null;
+  approvalStateForLatestSubmission: string;
+}
+
+export interface AdminDashboardSnapshot {
+  date: string;
+  weekStart: string;
+  weekEnd: string;
+  monthStart: string;
+  monthEnd: string;
+  approvedEarnings: {
+    today: number;
+    week: number;
+    month: number;
+  };
+  approval: {
+    totalDrivers: number;
+    approvedTodayCount: number;
+    submittedTodayCount: number;
+    pendingOperations: number;
+    pendingApprovalCount: number;
+    compliancePercentage: number;
+  };
+  fleet: {
+    activeTrips: number;
+    vehiclesOnline: number;
+    activeDrivers: number;
+  };
+  topEarners: TopEarnerEntry[];
+  rankingSummary: {
+    highestMonthlyEarnings: number;
+    totalDriversRanked: number;
+    averageMonthlyEarnings: number;
+  };
+  recentApprovedOperations: Array<{
+    _id: string;
+    date: string;
+    driverId: string;
+    driverName: string;
+    driverCode: string;
+    vehicleNumber: string;
+    earnings: number;
+    cashInHand: number;
+    status: SubmissionStatus;
+  }>;
+}
+
+export interface TripDashboardVehicle {
+  driverId: string;
+  driverName: string;
+  phone: string;
+  vehicleId?: string;
+  vehicleNumber: string;
+  vehicleModel: string;
+  latitude?: number;
+  longitude?: number;
+  speed?: number;
+  heading?: number;
+  lastUpdated: string;
+  movementStatus: string;
+  tripStatus: string;
+  todayEarningsSum: number;
+  todayCashInHand: number;
+  activeTripId?: string;
+}
+
+export interface TripDashboardTrip {
+  _id: string;
+  driverId: string;
+  driverName: string;
+  vehicleId: string;
+  vehicleNumber: string;
+  startTime: string;
+  endTime?: string;
+  status: Trip["status"];
+  totalDistance: number;
+  duration: number;
+  routePoints: TripLocationPoint[];
+  startLocation: Trip["startLocation"];
+  endLocation?: Trip["endLocation"];
 }

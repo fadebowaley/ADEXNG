@@ -1,6 +1,8 @@
 import { Router, Request, Response } from "express";
+import crypto from "crypto";
 import { JsonDb, hashPassword } from "../db/jsonDb";
 import { authenticateToken, requireAdmin } from "./authMiddleware";
+import { env } from "../config/env";
 
 const router = Router();
 
@@ -8,7 +10,7 @@ const router = Router();
 router.use(authenticateToken);
 
 // POST /drivers (Admin only)
-router.post("/", requireAdmin, (req: Request, res: Response): void => {
+router.post("/", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId || "tenant_default";
@@ -34,8 +36,9 @@ router.post("/", requireAdmin, (req: Request, res: Response): void => {
     }
 
     // 1. Create linked user profile first
-    const defaultPasswordHash = hashPassword("driver123");
-    const newUser = JsonDb.users.insertOne({
+    const temporaryPassword = crypto.randomBytes(6).toString("base64url");
+    const defaultPasswordHash = hashPassword(temporaryPassword);
+    const newUser = await JsonDb.users.insertOneStrict({
       name: fullName,
       email: email.toLowerCase(),
       phone,
@@ -46,7 +49,7 @@ router.post("/", requireAdmin, (req: Request, res: Response): void => {
     });
 
     // 2. Create the driver profile linked to that user
-    const newDriver = JsonDb.drivers.insertOne({
+    const newDriver = await JsonDb.drivers.insertOneStrict({
       userId: newUser._id,
       driverCode: driverCode.toUpperCase(),
       fullName,
@@ -66,7 +69,8 @@ router.post("/", requireAdmin, (req: Request, res: Response): void => {
         email: newUser.email,
         role: newUser.role,
         isActive: newUser.isActive,
-      }
+      },
+      temporaryPassword: env.nodeEnv === "development" ? temporaryPassword : undefined,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || "Failed to create driver record" });
@@ -160,7 +164,7 @@ router.get("/:id", (req: Request, res: Response): void => {
 });
 
 // PATCH /drivers/:id (Admin update driver)
-router.patch("/:id", requireAdmin, (req: Request, res: Response): void => {
+router.patch("/:id", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -179,11 +183,11 @@ router.patch("/:id", requireAdmin, (req: Request, res: Response): void => {
     if (vehicleNumber !== undefined) updates.vehicleNumber = vehicleNumber.toUpperCase();
     if (isActive !== undefined) updates.isActive = isActive;
 
-    const updatedDriver = JsonDb.drivers.updateOne(driverId, updates);
+    const updatedDriver = await JsonDb.drivers.updateOneStrict(driverId, updates);
 
     // If driver status is disabled/enabled, update corresponding linked User account
     if (isActive !== undefined) {
-      JsonDb.users.updateOne(driver.userId, { isActive });
+      await JsonDb.users.updateOneStrict(driver.userId, { isActive });
     }
 
     // If name or phone changed, update linked User account
@@ -191,7 +195,7 @@ router.patch("/:id", requireAdmin, (req: Request, res: Response): void => {
       const userUpdates: Partial<any> = {};
       if (fullName !== undefined) userUpdates.name = fullName;
       if (phone !== undefined) userUpdates.phone = phone;
-      JsonDb.users.updateOne(driver.userId, userUpdates);
+      await JsonDb.users.updateOneStrict(driver.userId, userUpdates);
     }
 
     JsonDb.log(admin.userId, "DRIVER_UPDATE", `Updated driver: ${driver.fullName} (${driverId})`, tenantId);
@@ -206,7 +210,7 @@ router.patch("/:id", requireAdmin, (req: Request, res: Response): void => {
 });
 
 // DELETE /drivers/:id (Admin disable/safe delete)
-router.delete("/:id", requireAdmin, (req: Request, res: Response): void => {
+router.delete("/:id", requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const admin = (req as any).user;
     const tenantId = (req as any).tenantId;
@@ -219,8 +223,8 @@ router.delete("/:id", requireAdmin, (req: Request, res: Response): void => {
     }
 
     // Safe Disable/Deactivation process (Enterprise standard is soft deactivate)
-    JsonDb.drivers.updateOne(driverId, { isActive: false });
-    JsonDb.users.updateOne(driver.userId, { isActive: false });
+    await JsonDb.drivers.updateOneStrict(driverId, { isActive: false });
+    await JsonDb.users.updateOneStrict(driver.userId, { isActive: false });
 
     JsonDb.log(admin.userId, "DRIVER_DISABLE", `Disabled driver and user login: ${driver.fullName}`, tenantId);
 

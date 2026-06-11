@@ -1,6 +1,8 @@
 import { Router, Request, Response } from "express";
 import { JsonDb } from "../db/jsonDb";
 import { authenticateToken, requireAdmin } from "./authMiddleware";
+import { getAdminDashboardSnapshot, getDriverEarningsSnapshot } from "./earningsService";
+import { getLagosDateString } from "../utils/lagosDate";
 
 const router = Router();
 
@@ -13,7 +15,7 @@ router.get("/today", requireAdmin, (req: Request, res: Response): void => {
     const tenantId = (req as any).tenantId;
     
     // Default to current local date (YYYY-MM-DD)
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = getLagosDateString();
     const targetDate = (req.query.date as string) || todayStr;
 
     // Fetch active drivers
@@ -64,7 +66,7 @@ router.get("/today", requireAdmin, (req: Request, res: Response): void => {
 router.get("/submission-status", requireAdmin, (req: Request, res: Response): void => {
   try {
     const tenantId = (req as any).tenantId;
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = getLagosDateString();
     const targetDate = (req.query.date as string) || todayStr;
 
     const allDrivers = JsonDb.drivers.find({ tenantId, isActive: true });
@@ -89,6 +91,45 @@ router.get("/submission-status", requireAdmin, (req: Request, res: Response): vo
     res.json(report);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+router.get("/driver-earnings", (req: Request, res: Response): void => {
+  try {
+    const tenantId = (req as any).tenantId;
+    const userPayload = (req as any).user;
+    const targetDate = (req.query.date as string) || getLagosDateString();
+
+    let driver = null;
+    if (userPayload.role === "Driver") {
+      driver = JsonDb.drivers.findOne({ userId: userPayload.userId, tenantId });
+    } else {
+      const driverId = req.query.driverId as string | undefined;
+      if (!driverId) {
+        res.status(400).json({ error: "driverId is required for administrators" });
+        return;
+      }
+      driver = JsonDb.drivers.findOne({ _id: driverId, tenantId });
+    }
+
+    if (!driver) {
+      res.status(404).json({ error: "Driver profile not found" });
+      return;
+    }
+
+    res.json(getDriverEarningsSnapshot(tenantId, driver, targetDate));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to load driver earnings snapshot" });
+  }
+});
+
+router.get("/admin-dashboard", requireAdmin, (req: Request, res: Response): void => {
+  try {
+    const tenantId = (req as any).tenantId;
+    const targetDate = (req.query.date as string) || getLagosDateString();
+    res.json(getAdminDashboardSnapshot(tenantId, targetDate));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to load admin dashboard snapshot" });
   }
 });
 

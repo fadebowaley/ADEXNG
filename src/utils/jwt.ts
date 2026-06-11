@@ -1,6 +1,7 @@
 import crypto from "crypto";
+import { env } from "../config/env";
 
-const JWT_SECRET = process.env.JWT_SECRET || "enterprise_driver_jwt_secret_key_483759";
+const JWT_SECRET = env.jwtSecret;
 
 const base64UrlEncode = (str: string): string => {
   return Buffer.from(str)
@@ -19,7 +20,7 @@ const base64UrlDecode = (str: string): string => {
 };
 
 export class JwtUtil {
-  public static sign(payload: object, expiresInSeconds = 86400): string {
+  public static sign(payload: object, expiresInSeconds = env.jwtExpiresInSeconds): string {
     const header = {
       alg: "HS256",
       typ: "JWT",

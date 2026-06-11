@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   LayoutDashboard,
   ReceiptText,
@@ -49,17 +49,32 @@ import {
   Smartphone,
   Camera,
   Trash2,
-  Image as ImageIcon,
   Check,
   ChevronLeft,
   Bell,
   Globe,
   HelpCircle,
   Moon,
-  Sun
+  Sun,
+  Trophy,
+  PanelLeftClose,
+  PanelLeftOpen
 } from "lucide-react";
-import { AuthState, DailyOperation, Driver, SubmissionStatus, Vehicle, Trip, ReceiptItem } from "./types";
-import { LeafletMap } from "./components/LeafletMap";
+import {
+  AdminDashboardSnapshot,
+  AuthState,
+  DailyOperation,
+  Driver,
+  DriverEarningsSnapshot,
+  ReceiptItem,
+  SubmissionStatus,
+  Trip,
+  TripDashboardTrip,
+  TripDashboardVehicle,
+  Vehicle,
+} from "./types";
+import { GoogleTripMap } from "./components/GoogleTripMap";
+import { formatLagosHumanDate, getLagosDateString } from "./utils/lagosDate";
 
 interface Toast {
   type: "success" | "error" | "info" | "warn";
@@ -106,7 +121,7 @@ export default function App() {
   // On Mobile: maps to bottom nav tabs: 'home' | 'dailyops' | 'trips' | 'wallet' | 'profile'
   // On Desktop: maps to sidebar tabs: 'dashboard' | 'drivers' | 'vehicles' | 'trips' | 'operations' | 'tracking' | 'reports' | 'settings' | 'profile'
   const [activeTab, setActiveTab] = useState<string>("dashboard");
-  const [mobileTab, setMobileTab] = useState<"home" | "dailyops" | "history" | "wallet" | "profile">("home");
+  const [mobileTab, setMobileTab] = useState<"home" | "dailyops" | "history" | "wallet" | "tracking" | "profile">("home");
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   // Forms & Modal states
@@ -176,7 +191,7 @@ export default function App() {
   
   // Dashboard indicators state
   const [todayStats, setTodayStats] = useState({
-    date: new Date().toISOString().split("T")[0],
+    date: getLagosDateString(),
     totalDrivers: 0,
     submittedCount: 0,
     pendingCount: 0,
@@ -187,19 +202,22 @@ export default function App() {
     compliancePercentage: 0,
   });
   const [statsLoading, setStatsLoading] = useState(false);
+  const [driverEarnings, setDriverEarnings] = useState<DriverEarningsSnapshot | null>(null);
+  const [adminDashboard, setAdminDashboard] = useState<AdminDashboardSnapshot | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
 
   // Driver drop-down
   const [availDrivers, setAvailDrivers] = useState<Driver[]>([]);
   const [driversLoading, setDriversLoading] = useState(false);
 
   // Selected date for filters
-  const [summaryDate, setSummaryDate] = useState(new Date().toISOString().split("T")[0]);
+  const [summaryDate, setSummaryDate] = useState(getLagosDateString());
 
   // Operational Wizard Form State (Mobile multi-step wizard)
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [selectedDriverId, setSelectedDriverId] = useState("");
   const [showAdminAddLog, setShowAdminAddLog] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split("T")[0]);
+  const [selectedDate, setSelectedDate] = useState(getLagosDateString());
   const [uberPay, setUberPay] = useState<number | "">("");
   const [offlinePay, setOfflinePay] = useState<number | "">("");
   const [fuel, setFuel] = useState<number | "">("");
@@ -216,6 +234,8 @@ export default function App() {
   const [activeReceiptCategory, setActiveReceiptCategory] = useState<string>("Fuel");
   const [activeReceiptAmount, setActiveReceiptAmount] = useState<number | "">("");
   const [activeReceiptPhoto, setActiveReceiptPhoto] = useState<string | null>(null);
+  const [editingOperationId, setEditingOperationId] = useState<string | null>(null);
+  const [submittedSuccessOperation, setSubmittedSuccessOperation] = useState<any | null>(null);
 
   // Review Modal State (Admin)
   const [reviewingOp, setReviewingOp] = useState<DailyOperation | null>(null);
@@ -263,9 +283,9 @@ export default function App() {
   const [reportStartDate, setReportStartDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
-    return d.toISOString().split("T")[0];
+    return getLagosDateString(d);
   });
-  const [reportEndDate, setReportEndDate] = useState(new Date().toISOString().split("T")[0]);
+  const [reportEndDate, setReportEndDate] = useState(getLagosDateString());
   const [reportStatus, setReportStatus] = useState<string>("");
   const [reportDriverId, setReportDriverId] = useState<string>("");
   const [reportData, setReportData] = useState<any>({
@@ -299,13 +319,29 @@ export default function App() {
   // Location Map View States (Admin Only)
   const [liveVehicles, setLiveVehicles] = useState<any[]>([]);
   const [liveVehiclesLoading, setLiveVehiclesLoading] = useState(false);
-  const [selectedLiveVehicle, setSelectedLiveVehicle] = useState<any | null>(null);
+  const [selectedLiveVehicle, setSelectedLiveVehicle] = useState<TripDashboardVehicle | null>(null);
   const [replayDriverId, setReplayDriverId] = useState("");
-  const [replayDate, setReplayDate] = useState(new Date().toISOString().split("T")[0]);
+  const [replayDate, setReplayDate] = useState(getLagosDateString());
   const [replayHistory, setReplayHistory] = useState<any[]>([]);
   const [replayHistoryLoading, setReplayHistoryLoading] = useState(false);
   const [isReplaying, setIsReplaying] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
+  const [trackingMapApiKey, setTrackingMapApiKey] = useState<string | null>(null);
+  const [trackingMapConfigured, setTrackingMapConfigured] = useState(false);
+  const [tripDashboardTrips, setTripDashboardTrips] = useState<TripDashboardTrip[]>([]);
+  const [tripDashboardSummary, setTripDashboardSummary] = useState({
+    totalTrips: 0,
+    activeTrips: 0,
+    completedTrips: 0,
+    pausedTrips: 0,
+    totalDistance: 0,
+  });
+  const [selectedDashboardTrip, setSelectedDashboardTrip] = useState<TripDashboardTrip | null>(null);
+  const [trackingViewMode, setTrackingViewMode] = useState<"live" | "history">("live");
+  const [trackingStatusFilter, setTrackingStatusFilter] = useState("All");
+  const [trackingDriverFilter, setTrackingDriverFilter] = useState("");
+  const [trackingDateFilter, setTrackingDateFilter] = useState("");
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
 
   // Authorized Layout Design
   const isAdmin = auth.user?.role === "Admin";
@@ -343,12 +379,17 @@ export default function App() {
 
   // Helper date formatted string
   const getReadableTodayString = () => {
-    const options: Intl.DateTimeFormatOptions = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
-    return new Date().toLocaleDateString("en-US", options);
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "Africa/Lagos",
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    }).format(new Date());
   };
 
   const getTodaySubmissionStatus = () => {
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = getLagosDateString();
     const todayOp = operations.find((op: any) => op.date === todayStr);
     return todayOp ? todayOp.status : "Pending";
   };
@@ -373,6 +414,53 @@ export default function App() {
   const previewCollected = Number(cashCollected) || 0;
   const previewDeposit = Number(cashDeposit) || 0;
   const previewCashInHand = previewCollected - previewDeposit + cashBefore;
+  const totalWizardSteps = 6;
+  const wizardStepMeta = [
+    { step: 1, eyebrow: "Income", title: "Record shift income", description: "Capture online pay and physical cash rides for this shift." },
+    { step: 2, eyebrow: "Expenses", title: "Record shift expenses", description: "Log petrol and miscellaneous expenses with fewer taps." },
+    { step: 3, eyebrow: "Cash", title: "Physical cash flow", description: "Confirm collected cash, bank deposits, and brought-forward balance." },
+    { step: 4, eyebrow: "Receipts", title: "Attach receipt proof", description: "Capture or upload receipts while the values are still fresh." },
+    { step: 5, eyebrow: "Review", title: "Review statement", description: "Verify totals before dispatching the report to operations." },
+    { step: 6, eyebrow: "Notes", title: "Add notes", description: "Leave operator notes that help reviewers understand the shift." },
+  ] as const;
+  const activeWizardStep = wizardStepMeta[currentStep - 1];
+  const goToWizardStep = (step: number) => setCurrentStep(Math.min(Math.max(step, 1), totalWizardSteps));
+  const latestDriverSubmission = driverEarnings?.latestSubmission || null;
+  const driverPendingApproval = Boolean(latestDriverSubmission && latestDriverSubmission.status !== "Approved");
+  const driverHeroValue = driverPendingApproval
+    ? driverEarnings?.todaySubmittedEarnings || 0
+    : driverEarnings?.todayApprovedEarnings || 0;
+  const driverHeroLabel = driverPendingApproval ? "Latest submitted earnings" : "Last approved earnings";
+  const filteredTrackingVehicles = useMemo(
+    () =>
+      trackingDriverFilter
+        ? liveVehicles.filter((vehicle) => vehicle.driverId === trackingDriverFilter)
+        : liveVehicles,
+    [liveVehicles, trackingDriverFilter]
+  );
+  const filteredHistoryTrips = useMemo(
+    () =>
+      trackingDriverFilter
+        ? tripDashboardTrips.filter((trip) => trip.driverId === trackingDriverFilter)
+        : tripDashboardTrips,
+    [tripDashboardTrips, trackingDriverFilter]
+  );
+  const mobileNavItems =
+    auth.user?.role === "Admin"
+      ? [
+          { id: "home", label: "Home", icon: LayoutDashboard },
+          { id: "dailyops", label: "Ops", icon: ReceiptText },
+          { id: "tracking", label: "Tracking", icon: Map },
+          { id: "history", label: "History", icon: History },
+          { id: "profile", label: "Profile", icon: User },
+        ]
+      : [
+          { id: "home", label: "Home", icon: LayoutDashboard },
+          { id: "dailyops", label: "Operations", icon: ReceiptText },
+          { id: "wallet", label: "Wallet", icon: Wallet },
+          { id: "history", label: "History", icon: History },
+          { id: "profile", label: "Profile", icon: User },
+        ];
 
   // Viewport resize watcher
   useEffect(() => {
@@ -383,14 +471,15 @@ export default function App() {
         // Map desktop tab configurations to mobile fallback tabs
         if (activeTab === "dashboard") setMobileTab("home");
         else if (activeTab === "operations") setMobileTab("dailyops");
-        else if (activeTab === "trips" || activeTab === "tracking") setMobileTab("home");
+        else if (activeTab === "tracking" && auth.user?.role === "Admin") setMobileTab("tracking");
+        else if (activeTab === "trips") setMobileTab("history");
         else if (activeTab === "reports") setMobileTab("wallet");
         else if (activeTab === "profile" || activeTab === "settings") setMobileTab("profile");
       }
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, [activeTab]);
+  }, [activeTab, auth.user?.role]);
 
   // Connectivity Listener
   useEffect(() => {
@@ -422,8 +511,8 @@ export default function App() {
   // Geolocation watch handlers
   const lastLocationSentRef = useRef<{ latitude: number; longitude: number; time: number } | null>(null);
   const watchGpsRef = useRef<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const wizardTouchStartRef = useRef<number | null>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, isCamera = false) => {
     const file = e.target.files?.[0];
@@ -749,11 +838,33 @@ export default function App() {
     fetchLiveVehicles();
   }, [auth.token, auth.user, activeTab, isMobile]);
 
+  useEffect(() => {
+    if (!auth.token || auth.user?.role !== "Admin") {
+      return;
+    }
+    const trackingVisible = isMobile ? mobileTab === "tracking" : activeTab === "tracking";
+    if (!trackingVisible) {
+      return;
+    }
+    loadTrackingMapConfig();
+    fetchLiveVehicles();
+    fetchTripDashboard();
+  }, [
+    auth.token,
+    auth.user,
+    activeTab,
+    mobileTab,
+    isMobile,
+    trackingStatusFilter,
+    trackingDriverFilter,
+    trackingDateFilter,
+  ]);
+
   // Auth sync & loader boot
   useEffect(() => {
     if (auth.token) {
       localStorage.setItem("drv_ops_auth", JSON.stringify(auth));
-      loadDashboardStats();
+      loadRoleDashboard();
       loadDrivers();
       loadVehicles();
       loadOperations();
@@ -786,6 +897,8 @@ export default function App() {
         }
       } else if (auth.user?.role === "Admin") {
         fetchLiveVehicles();
+        fetchTripDashboard();
+        loadTrackingMapConfig();
       }
     } else {
       localStorage.removeItem("drv_ops_auth");
@@ -798,11 +911,12 @@ export default function App() {
 
   // Replay animation loop
   useEffect(() => {
-    if (!isReplaying || replayHistory.length === 0) return;
+    const replayPoints = selectedDashboardTrip?.routePoints || replayHistory;
+    if (!isReplaying || replayPoints.length === 0) return;
 
     const interval = setInterval(() => {
       setReplayIndex((prev) => {
-        if (prev >= replayHistory.length - 1) {
+        if (prev >= replayPoints.length - 1) {
           setIsReplaying(false);
           showToast("success", "History route animation play completed!");
           return prev;
@@ -812,7 +926,35 @@ export default function App() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isReplaying, replayHistory]);
+  }, [isReplaying, replayHistory, selectedDashboardTrip]);
+
+  useEffect(() => {
+    if (!filteredTrackingVehicles.length) {
+      setSelectedLiveVehicle(null);
+      return;
+    }
+    setSelectedLiveVehicle((prev) => {
+      if (prev) {
+        const preserved = filteredTrackingVehicles.find((vehicle) => vehicle.driverId === prev.driverId);
+        if (preserved) return preserved;
+      }
+      return filteredTrackingVehicles[0];
+    });
+  }, [filteredTrackingVehicles]);
+
+  useEffect(() => {
+    if (!filteredHistoryTrips.length) {
+      setSelectedDashboardTrip(null);
+      return;
+    }
+    setSelectedDashboardTrip((prev) => {
+      if (prev) {
+        const preserved = filteredHistoryTrips.find((trip) => trip._id === prev._id);
+        if (preserved) return preserved;
+      }
+      return filteredHistoryTrips[0];
+    });
+  }, [filteredHistoryTrips]);
 
   // Cash-before auto lookup
   useEffect(() => {
@@ -831,6 +973,40 @@ export default function App() {
       console.warn("Failed retrieving dashboard stats", err);
     } finally {
       setStatsLoading(false);
+    }
+  };
+
+  const loadDriverEarnings = async (dateStr: string = summaryDate) => {
+    if (!auth.token) return;
+    try {
+      const snapshot = await fetchApi(`/api/monitoring/driver-earnings?date=${dateStr}`);
+      setDriverEarnings(snapshot);
+    } catch (err) {
+      console.warn("Failed retrieving driver earnings snapshot", err);
+    }
+  };
+
+  const loadAdminDashboard = async (dateStr: string = summaryDate) => {
+    if (!auth.token || auth.user?.role !== "Admin") return;
+    try {
+      const snapshot = await fetchApi(`/api/monitoring/admin-dashboard?date=${dateStr}`);
+      setAdminDashboard(snapshot);
+    } catch (err) {
+      console.warn("Failed retrieving admin dashboard snapshot", err);
+    }
+  };
+
+  const loadRoleDashboard = async (dateStr: string = summaryDate) => {
+    if (!auth.token) return;
+    setDashboardLoading(true);
+    try {
+      if (auth.user?.role === "Driver") {
+        await loadDriverEarnings(dateStr);
+      } else {
+        await Promise.all([loadDashboardStats(dateStr), loadAdminDashboard(dateStr)]);
+      }
+    } finally {
+      setDashboardLoading(false);
     }
   };
 
@@ -885,6 +1061,48 @@ export default function App() {
       console.warn("Reports collation failed", err);
     } finally {
       setReportsLoading(false);
+    }
+  };
+
+  const loadTrackingMapConfig = async () => {
+    if (!auth.token || auth.user?.role !== "Admin") return;
+    try {
+      const res = await fetchApi("/api/locations/map-config");
+      setTrackingMapApiKey(res.apiKey || null);
+      setTrackingMapConfigured(Boolean(res.configured));
+    } catch (err) {
+      console.warn("Failed retrieving Google Maps config", err);
+      setTrackingMapApiKey(null);
+      setTrackingMapConfigured(false);
+    }
+  };
+
+  const fetchTripDashboard = async () => {
+    if (!auth.token || auth.user?.role !== "Admin") return;
+    try {
+      setReplayHistoryLoading(true);
+      const params = new URLSearchParams();
+      if (trackingStatusFilter && trackingStatusFilter !== "All") params.set("status", trackingStatusFilter);
+      if (trackingDriverFilter) params.set("driverId", trackingDriverFilter);
+      if (trackingDateFilter) params.set("date", trackingDateFilter);
+      const res = await fetchApi(`/api/trips/dashboard/summary?${params.toString()}`);
+      setTripDashboardSummary(res.summary || {
+        totalTrips: 0,
+        activeTrips: 0,
+        completedTrips: 0,
+        pausedTrips: 0,
+        totalDistance: 0,
+      });
+      setTripDashboardTrips(res.trips || []);
+      setSelectedDashboardTrip((prev) => {
+        if (!res.trips?.length) return null;
+        const preserved = prev ? res.trips.find((trip: TripDashboardTrip) => trip._id === prev._id) : null;
+        return preserved || res.trips[0];
+      });
+    } catch (err) {
+      console.warn("Failed retrieving trip dashboard summary", err);
+    } finally {
+      setReplayHistoryLoading(false);
     }
   };
 
@@ -957,23 +1175,34 @@ export default function App() {
 
     setIsSubmittingForm(true);
     try {
-      await fetchApi("/api/daily-operations", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      const response = editingOperationId
+        ? await fetchApi(`/api/daily-operations/${editingOperationId}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          })
+        : await fetchApi("/api/daily-operations", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
 
       showToast("success", `Operational statement dispatched as ${status}!`);
-      resetWizardForm();
       setShowAdminAddLog(false);
-      setSelectedDriverId("");
+      const savedOperation = response?.operation;
+      if (savedOperation) {
+        setEditingOperationId(savedOperation._id);
+        setSubmittedSuccessOperation(savedOperation);
+      }
 
       // Reload
       loadOperations();
-      loadDashboardStats();
+      loadRoleDashboard();
       loadReports();
 
-      if (isMobile) setMobileTab("home");
-      else setActiveTab("dashboard");
+      if (!isMobile) {
+        resetWizardForm();
+        setSelectedDriverId("");
+        setActiveTab("dashboard");
+      }
     } catch (err: any) {
       showToast("error", err.message || "Failed to dispatch operational sheet");
     } finally {
@@ -990,7 +1219,32 @@ export default function App() {
     setCashDeposit("");
     setOpNotes("");
     setReceiptsList([]);
+    setActiveReceiptPhoto(null);
+    setActiveReceiptAmount("");
+    setActiveReceiptCategory("Fuel");
+    setEditingOperationId(null);
+    setSubmittedSuccessOperation(null);
     setCurrentStep(1);
+  };
+
+  const loadOperationIntoWizard = (operation: any, targetStep = 1) => {
+    setSelectedDriverId(operation.driverId || "");
+    setSelectedDate(operation.date || getLagosDateString());
+    setUberPay(operation.income?.uberPay ?? "");
+    setOfflinePay(operation.income?.offlinePay ?? "");
+    setFuel(operation.expenses?.fuel ?? "");
+    setOtherExpenses(operation.expenses?.otherExpenses ?? "");
+    setCashCollected(operation.cash?.cashCollected ?? "");
+    setCashDeposit(operation.cash?.cashDeposit ?? "");
+    setCashBefore(operation.cash?.cashBefore ?? 0);
+    setOpNotes(operation.notes || "");
+    setReceiptsList(operation.receipts || []);
+    setActiveReceiptPhoto(null);
+    setActiveReceiptAmount("");
+    setActiveReceiptCategory("Fuel");
+    setEditingOperationId(operation._id || null);
+    setSubmittedSuccessOperation(null);
+    setCurrentStep(targetStep);
   };
 
   // Offline Pending Sync trigger
@@ -1034,7 +1288,7 @@ export default function App() {
     if (successCount > 0) {
       showToast("success", `Successfully synced ${successCount} operation sheets!`);
       loadOperations();
-      loadDashboardStats();
+      loadRoleDashboard();
       loadReports();
     }
   };
@@ -1073,7 +1327,7 @@ export default function App() {
       showToast("success", "Operation metrics approved and closing cash balance logged.");
       setReviewingOp(null);
       loadOperations();
-      loadDashboardStats();
+      loadRoleDashboard();
       loadReports();
     } catch (err: any) {
       showToast("error", err.message);
@@ -1101,7 +1355,7 @@ export default function App() {
       setReviewingOp(null);
       setRejectionReason("");
       loadOperations();
-      loadDashboardStats();
+      loadRoleDashboard();
       loadReports();
     } catch (err: any) {
       showToast("error", err.message);
@@ -1286,165 +1540,230 @@ export default function App() {
     const avatar = isDriver ? auth.driverProfile?.avatarUrl : user?.avatarUrl;
     const license = isDriver ? auth.driverProfile?.licenseUrl : null;
     const initials = user?.name ? user.name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2) : "US";
+    const profileStats = [
+      { label: "Role", value: user?.role || "Unknown" },
+      { label: isDriver ? "Driver Code" : "Tenant", value: isDriver ? (auth.driverProfile?.driverCode || "Not set") : (user?.tenantId || "tenant_default") },
+      { label: "Phone", value: user?.phone || "Not set" },
+      { label: isDriver ? "Vehicle" : "Status", value: isDriver ? (auth.driverProfile?.vehicleNumber || "Unassigned") : (user?.isActive ? "Active" : "Inactive") },
+    ];
 
     return (
-      <div className="space-y-6 max-w-xl mx-auto pb-10 dark:text-neutral-200">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 font-mono uppercase">Profile</h2>
-          <p className="text-neutral-500 dark:text-neutral-450 text-xs mt-0.5">Manage details, settings, and application preferences</p>
+      <div className="space-y-6 pb-10 text-black dark:text-neutral-50">
+        <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+          <div>
+            <h2 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 font-mono uppercase">Profile</h2>
+            <p className="text-neutral-500 dark:text-neutral-400 text-sm mt-0.5">Manage account details, security, preferences, and app behavior.</p>
+          </div>
+          <div className="inline-flex items-center gap-2 self-start rounded-full border border-neutral-200 dark:border-neutral-800 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-neutral-500 dark:text-neutral-400">
+            <span className={`h-2 w-2 rounded-full ${isOnline ? "bg-green-500" : "bg-amber-500"}`}></span>
+            {isOnline ? "Online" : "Offline"}
+          </div>
         </div>
 
-        {/* 1. PROFILE HEADER CARD */}
-        <div className="bg-white border border-neutral-200 p-5 rounded-xl flex items-center gap-4 shadow-xs text-black">
-          <div className="relative group flex-shrink-0">
-            <div className="w-16 h-16 rounded-full border border-neutral-250 overflow-hidden bg-neutral-100 flex items-center justify-center">
-              {avatar ? (
-                <img src={avatar} className="w-full h-full object-cover" alt="Avatar" />
-              ) : (
-                <span className="text-lg font-bold text-neutral-800">{initials}</span>
-              )}
+        <div className="adex-profile-grid">
+          <section className="adex-profile-main space-y-4">
+            <div className="adex-panel rounded-[24px] p-5 md:p-7 text-black dark:text-neutral-50">
+              <div className="flex flex-col gap-5 md:flex-row md:items-center">
+                <div className="relative group flex-shrink-0">
+                  <div className="w-20 h-20 rounded-[24px] border border-neutral-200 dark:border-neutral-800 overflow-hidden bg-neutral-100 dark:bg-neutral-900 flex items-center justify-center">
+                    {avatar ? (
+                      <img src={avatar} className="w-full h-full object-cover" alt="Avatar" />
+                    ) : (
+                      <span className="text-2xl font-bold text-neutral-800 dark:text-neutral-200">{initials}</span>
+                    )}
+                  </div>
+                  <label 
+                    className="absolute inset-0 bg-black/65 text-white rounded-[24px] flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer text-[10px] font-bold uppercase tracking-wider"
+                  >
+                    <Camera className="w-4 h-4 mb-1" />
+                    Update
+                    <input type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+                  </label>
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-3">
+                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-xl font-bold text-neutral-950 dark:text-neutral-50 truncate leading-none">{user?.name}</h3>
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-[0.18em] border border-neutral-200 bg-white !text-black dark:border-neutral-700 dark:bg-black dark:!text-white">
+                          {user?.role}
+                        </span>
+                      </div>
+                      <p className="text-sm text-neutral-500 dark:text-neutral-400 truncate font-mono mt-2">{user?.email}</p>
+                      <p className="text-[11px] text-neutral-500 dark:text-neutral-400 uppercase tracking-[0.24em] mt-1">
+                        ADEXNG Operations Account
+                      </p>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button onClick={() => setShowEditProfileModal(true)} className="adex-btn-secondary text-xs">Edit Profile</button>
+                      <button onClick={() => setShowChangePassModal(true)} className="adex-btn-primary text-xs">Change Password</button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    {profileStats.map((stat) => (
+                      <div key={stat.label} className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-3">
+                        <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-black dark:text-neutral-500">{stat.label}</span>
+                        <span className="mt-2 block text-sm font-semibold !text-black dark:!text-neutral-100 break-words">{stat.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
-            <label 
-              className="absolute inset-0 bg-black/45 text-white rounded-full flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer text-[9px] font-bold"
-            >
-              <Camera className="w-3.5 h-3.5 mb-0.5" />
-              Update
-              <input type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
-            </label>
-          </div>
-          
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h3 className="text-sm font-bold text-neutral-950 truncate leading-none text-black">{user?.name}</h3>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-black text-white">
-                {user?.role}
-              </span>
-            </div>
-            <p className="text-xs text-neutral-700 truncate font-mono mt-1">{user?.email}</p>
-            <p className="text-[10px] text-neutral-800 font-bold uppercase tracking-widest mt-0.5">ADEXNG LOGISTICS</p>
-          </div>
-        </div>
 
-        {/* 2. ACCOUNT SECTION (Quick Actions) */}
-        <div className="space-y-2">
-          <span className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block font-mono pl-1">Account settings</span>
-          <div className="bg-white border border-neutral-200 rounded-xl divide-y divide-neutral-100 overflow-hidden shadow-xs text-black">
-            <button 
-              onClick={() => setShowEditProfileModal(true)}
-              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <User className="w-4 h-4 text-black" />
-                <span className="font-semibold text-black">Edit Profile Details</span>
+            <div className="adex-panel rounded-[24px] p-5 md:p-6 space-y-4 text-black dark:text-neutral-50">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-neutral-950 dark:text-neutral-50">Account Details</h3>
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Identity, contact information, and verification assets.</p>
+                </div>
+                <button onClick={() => setShowEditProfileModal(true)} className="adex-btn-secondary text-xs">Manage</button>
               </div>
-              <ChevronRight className="w-4 h-4 text-black" />
-            </button>
 
-            <button 
-              onClick={() => setShowChangePassModal(true)}
-              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Lock className="w-4 h-4 text-black" />
-                <span className="font-semibold text-black">Change Password</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-black" />
-            </button>
-
-            <button 
-              onClick={() => setShowNotificationModal(true)}
-              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Bell className="w-4 h-4 text-black" />
-                <span className="font-semibold text-black">Notification Preferences</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-black" />
-            </button>
-          </div>
-        </div>
-
-        {/* 3. PREFERENCES SECTION */}
-        <div className="space-y-2">
-          <span className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block font-mono pl-1">App settings</span>
-          <div className="bg-white border border-neutral-200 rounded-xl divide-y divide-neutral-100 overflow-hidden shadow-xs text-black">
-            <div className="flex items-center justify-between p-3.5 text-xs text-black">
-              <div className="flex items-center gap-3">
-                {isDarkMode ? (
-                  <Moon className="w-4 h-4 text-black" />
-                ) : (
-                  <Sun className="w-4 h-4 text-black" />
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4">
+                  <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-black dark:text-neutral-500">Full Name</span>
+                  <span className="mt-2 block text-sm font-semibold !text-black dark:!text-neutral-50">{user?.name || "Not set"}</span>
+                </div>
+                <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4">
+                  <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-black dark:text-neutral-500">Phone</span>
+                  <span className="mt-2 block text-sm font-semibold !text-black dark:!text-neutral-50">{user?.phone || "Not set"}</span>
+                </div>
+                <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 md:col-span-2">
+                  <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-black dark:text-neutral-500">Email Address</span>
+                  <span className="mt-2 block text-sm font-semibold !text-black dark:!text-neutral-50 break-all">{user?.email || "Not set"}</span>
+                </div>
+                {isDriver && (
+                  <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 md:col-span-2">
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-black dark:text-neutral-500">Driver License</span>
+                        <span className="mt-2 block text-sm font-semibold !text-black dark:!text-neutral-50">
+                          {license ? "File uploaded" : "No file uploaded"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="file"
+                          id="modalLicenseUpload"
+                          accept="image/*,application/pdf"
+                          onChange={handleLicenseChange}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => document.getElementById("modalLicenseUpload")?.click()}
+                          className="adex-btn-secondary text-xs"
+                        >
+                          {license ? "Replace File" : "Upload File"}
+                        </button>
+                        {license && (
+                          <button type="button" onClick={() => window.open(license)} className="adex-btn-primary text-xs">
+                            Open File
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 )}
-                <span className="font-semibold text-black">Dark Theme Mode</span>
               </div>
+            </div>
+          </section>
+
+          <aside className="adex-profile-side space-y-4">
+            <div className="adex-panel rounded-[24px] p-5 space-y-4 text-black dark:text-neutral-50">
+              <div>
+                <h3 className="text-base font-bold text-neutral-950 dark:text-neutral-50">Preferences</h3>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Appearance, language, notifications, and security.</p>
+              </div>
+
+              <div className="space-y-2">
+                <button 
+                  onClick={() => setShowNotificationModal(true)}
+                  className="w-full flex items-center justify-between rounded-2xl border border-neutral-200 dark:border-neutral-800 px-4 py-3 text-left text-sm text-neutral-900 dark:text-neutral-100 transition-colors hover:border-neutral-300 dark:hover:border-neutral-700 cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Bell className="w-4 h-4" />
+                    <span className="font-semibold">Notification Preferences</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-neutral-400" />
+                </button>
+
+                <button 
+                  onClick={() => setShowLanguageModal(true)}
+                  className="w-full flex items-center justify-between rounded-2xl border border-neutral-200 dark:border-neutral-800 px-4 py-3 text-left text-sm text-neutral-900 dark:text-neutral-100 transition-colors hover:border-neutral-300 dark:hover:border-neutral-700 cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Globe className="w-4 h-4" />
+                    <span className="font-semibold">Language: {language}</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-neutral-400" />
+                </button>
+
+                <button 
+                  onClick={() => setShowSecurityModal(true)}
+                  className="w-full flex items-center justify-between rounded-2xl border border-neutral-200 dark:border-neutral-800 px-4 py-3 text-left text-sm text-neutral-900 dark:text-neutral-100 transition-colors hover:border-neutral-300 dark:hover:border-neutral-700 cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span className="font-semibold">Security Console</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-neutral-400" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    {isDarkMode ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                    <div>
+                      <h4 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Theme</h4>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{isDarkMode ? "Dark mode enabled" : "Light mode enabled"}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsDarkMode(!isDarkMode)}
+                    className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      isDarkMode ? "bg-black" : "bg-neutral-300 dark:bg-neutral-700"
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                        isDarkMode ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="adex-panel rounded-[24px] p-5 space-y-4 text-black dark:text-neutral-50">
+              <div>
+                <h3 className="text-base font-bold text-neutral-950 dark:text-neutral-50">Support</h3>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Access operational help, escalation, and documentation.</p>
+              </div>
+              <button onClick={() => setShowSupportModal(true)} className="adex-btn-secondary w-full text-xs">Open Support Details</button>
               <button
-                type="button"
-                onClick={() => setIsDarkMode(!isDarkMode)}
-                className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  isDarkMode ? "bg-black" : "bg-neutral-200"
-                }`}
+                onClick={() => setShowLogoutConfirm(true)}
+                className="w-full rounded-2xl border border-neutral-300 dark:border-neutral-700 py-3 text-xs font-bold uppercase tracking-[0.18em] text-neutral-950 dark:text-neutral-50 cursor-pointer transition-colors hover:border-neutral-950 dark:hover:border-neutral-50"
               >
-                <span
-                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                    isDarkMode ? "translate-x-4" : "translate-x-0"
-                  }`}
-                />
+                Logout
               </button>
             </div>
-
-            <button 
-              onClick={() => setShowLanguageModal(true)}
-              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Globe className="w-4 h-4 text-black" />
-                <span className="font-semibold text-black">Preferred Language ({language})</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-black" />
-            </button>
-
-            <button 
-              onClick={() => setShowSecurityModal(true)}
-              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="w-4 h-4 text-black" />
-                <span className="font-semibold text-black">Security Console (2FA)</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-black" />
-            </button>
-
-            <button 
-              onClick={() => setShowSupportModal(true)}
-              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <HelpCircle className="w-4 h-4 text-black" />
-                <span className="font-semibold text-black">Support & Documentation</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-black" />
-            </button>
-          </div>
+          </aside>
         </div>
 
-        {/* 4. LOGOUT SECTION */}
-        <div className="pt-2">
-          <button
-            onClick={() => setShowLogoutConfirm(true)}
-            className="w-full bg-red-600 hover:bg-red-700 text-white rounded-xl py-3 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-98 transition-all"
-          >
-            <LogOut className="w-4 h-4 text-white" /> Exit Active Session (Logout)
-          </button>
-        </div>
-
-        {/* OVERLAY MODAL: EDIT PROFILE */}
         {showEditProfileModal && (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Edit Profile Details</h3>
-                <button onClick={() => setShowEditProfileModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
-                  <X className="w-4 h-4 text-black" />
+            <div className="adex-panel rounded-[24px] p-5 max-w-md w-full space-y-4 text-black dark:text-neutral-100">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200 dark:border-neutral-800">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider">Edit Profile Details</h3>
+                <button onClick={() => setShowEditProfileModal(false)} className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded cursor-pointer">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <form 
@@ -1456,130 +1775,83 @@ export default function App() {
                 className="space-y-4"
               >
                 <div>
-                  <label className="adex-label text-black">Full Name</label>
+                  <label className="adex-label">Full Name</label>
                   <input 
                     type="text" 
                     required 
                     value={profileName} 
                     onChange={(e) => setProfileName(e.target.value)} 
-                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                    className="adex-input text-sm" 
                   />
                 </div>
                 <div>
-                  <label className="adex-label text-black">Phone Number</label>
+                  <label className="adex-label">Phone Number</label>
                   <input 
                     type="tel" 
                     required 
                     value={profilePhone} 
                     onChange={(e) => setProfilePhone(e.target.value)} 
-                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                    className="adex-input text-sm" 
                   />
                 </div>
-
-                {isDriver && (
-                  <div className="pt-2 border-t border-neutral-200 space-y-4">
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div>
-                        <span className="text-neutral-700 block font-semibold uppercase tracking-wider text-[9px]">Driver Code</span>
-                        <span className="font-bold text-black font-mono block mt-1 bg-neutral-50 border border-neutral-200 rounded p-2 text-center select-all">
-                          {auth.driverProfile?.driverCode}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-neutral-700 block font-semibold uppercase tracking-wider text-[9px]">Assigned Vehicle</span>
-                        <span className="font-bold text-black font-mono block mt-1 bg-neutral-50 border border-neutral-200 rounded p-2 text-center select-all">
-                          {auth.driverProfile?.vehicleNumber || "Unassigned"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="adex-label text-black">Driver's License (Image/PDF)</label>
-                      <div className="mt-2 flex items-center gap-3">
-                        <input
-                          type="file"
-                          id="modalLicenseUpload"
-                          accept="image/*,application/pdf"
-                          onChange={handleLicenseChange}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => document.getElementById("modalLicenseUpload")?.click()}
-                          className="adex-btn-secondary py-2 px-3 text-xs bg-white border border-neutral-300 text-black cursor-pointer"
-                        >
-                          {license ? "Replace File" : "Upload File"}
-                        </button>
-                        {license && (
-                          <div className="flex items-center gap-2">
-                            {license.toLowerCase().endsWith(".pdf") || license.includes("application/pdf") ? (
-                              <div 
-                                className="w-8 h-8 rounded bg-neutral-50 border border-neutral-200 flex items-center justify-center text-red-600 cursor-pointer"
-                                onClick={() => window.open(license)}
-                                title="Open PDF"
-                              >
-                                <FileText className="w-4 h-4 text-black" />
-                              </div>
-                            ) : (
-                              <img 
-                                src={license} 
-                                className="w-8 h-8 rounded object-cover border border-neutral-200 cursor-pointer" 
-                                onClick={() => window.open(license)}
-                                alt="License"
-                              />
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
-                  <button type="button" onClick={() => setShowEditProfileModal(false)} className="adex-btn-secondary py-2 px-3.5 text-xs bg-white border border-neutral-300 text-black">Cancel</button>
-                  <button type="submit" disabled={profileSaving} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">{profileSaving ? "Saving..." : "Save Details"}</button>
+                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+                  <button type="button" onClick={() => setShowEditProfileModal(false)} className="adex-btn-secondary py-2 px-3.5 text-xs">Cancel</button>
+                  <button type="submit" disabled={profileSaving} className="adex-btn-primary py-2 px-4 text-xs font-semibold">{profileSaving ? "Saving..." : "Save Details"}</button>
                 </div>
               </form>
             </div>
           </div>
         )}
 
+        {/* 1. PROFILE HEADER CARD */}
+        <div className="hidden">
+          <div className="relative group flex-shrink-0">
+            <div className="w-16 h-16 rounded-full border border-neutral-250 overflow-hidden bg-neutral-100 flex items-center justify-center">
+              {avatar ? (
+                <img src={avatar} className="w-full h-full object-cover" alt="Avatar" />
+              ) : (
+                <span className="text-lg font-bold text-neutral-800">{initials}</span>
+              )}
+            </div>
+          </div>
+        </div>
+
         {/* OVERLAY MODAL: CHANGE PASSWORD */}
         {showChangePassModal && (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Change Password</h3>
-                <button onClick={() => setShowChangePassModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
-                  <X className="w-4 h-4 text-black" />
+            <div className="adex-panel rounded-[24px] p-5 max-w-md w-full space-y-4 text-black dark:text-neutral-100">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200 dark:border-neutral-800">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider">Change Password</h3>
+                <button onClick={() => setShowChangePassModal(false)} className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded cursor-pointer">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <form onSubmit={handleChangePassword} className="space-y-4">
                 <div>
-                  <label className="adex-label text-black">Current Password</label>
+                  <label className="adex-label">Current Password</label>
                   <input 
                     type="password" 
                     placeholder="••••••••" 
                     required 
                     value={curPassword} 
                     onChange={(e) => setCurPassword(e.target.value)} 
-                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                    className="adex-input text-sm" 
                   />
                 </div>
                 <div>
-                  <label className="adex-label text-black">New Password</label>
+                  <label className="adex-label">New Password</label>
                   <input 
                     type="password" 
                     placeholder="••••••••" 
                     required 
                     value={newPassword} 
                     onChange={(e) => setNewPassword(e.target.value)} 
-                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                    className="adex-input text-sm" 
                   />
                 </div>
-                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
-                  <button type="button" onClick={() => setShowChangePassModal(false)} className="adex-btn-secondary py-2 px-3.5 text-xs bg-white border border-neutral-300 text-black">Cancel</button>
-                  <button type="submit" disabled={changePassLoading} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">{changePassLoading ? "Updating..." : "Update Password"}</button>
+                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+                  <button type="button" onClick={() => setShowChangePassModal(false)} className="adex-btn-secondary py-2 px-3.5 text-xs">Cancel</button>
+                  <button type="submit" disabled={changePassLoading} className="adex-btn-primary py-2 px-4 text-xs font-semibold">{changePassLoading ? "Updating..." : "Update Password"}</button>
                 </div>
               </form>
             </div>
@@ -1589,18 +1861,18 @@ export default function App() {
         {/* OVERLAY MODAL: NOTIFICATIONS */}
         {showNotificationModal && (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Notification Preferences</h3>
-                <button onClick={() => setShowNotificationModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
-                  <X className="w-4 h-4 text-black" />
+            <div className="adex-panel rounded-[24px] p-5 max-w-md w-full space-y-4 text-black dark:text-neutral-100">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200 dark:border-neutral-800">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider">Notification Preferences</h3>
+                <button onClick={() => setShowNotificationModal(false)} className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded cursor-pointer">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-xs font-bold text-black">Push Notifications</h4>
-                    <p className="text-[10px] text-neutral-600">Alerts on shift approvals and schedules</p>
+                    <h4 className="text-xs font-bold">Push Notifications</h4>
+                    <p className="text-[10px] text-neutral-600 dark:text-neutral-400">Alerts on shift approvals and schedules</p>
                   </div>
                   <button
                     type="button"
@@ -1619,8 +1891,8 @@ export default function App() {
 
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-xs font-bold text-black">Email Notifications</h4>
-                    <p className="text-[10px] text-neutral-600">Weekly shift statement summaries</p>
+                    <h4 className="text-xs font-bold">Email Notifications</h4>
+                    <p className="text-[10px] text-neutral-600 dark:text-neutral-400">Weekly shift statement summaries</p>
                   </div>
                   <button
                     type="button"
@@ -1637,8 +1909,8 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
-                <button type="button" onClick={() => setShowNotificationModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">Done</button>
+              <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
+                <button type="button" onClick={() => setShowNotificationModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold">Done</button>
               </div>
             </div>
           </div>
@@ -1647,11 +1919,11 @@ export default function App() {
         {/* OVERLAY MODAL: LANGUAGE */}
         {showLanguageModal && (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-sm w-full space-y-4 shadow-xl text-black">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Select Language</h3>
-                <button onClick={() => setShowLanguageModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
-                  <X className="w-4 h-4 text-black" />
+            <div className="adex-panel rounded-[24px] p-5 max-w-sm w-full space-y-4 text-black dark:text-neutral-100">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200 dark:border-neutral-800">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider">Select Language</h3>
+                <button onClick={() => setShowLanguageModal(false)} className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded cursor-pointer">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="space-y-2">
@@ -1665,12 +1937,12 @@ export default function App() {
                     }}
                     className={`w-full p-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
                       language === lang 
-                        ? "border-black bg-neutral-50 font-bold" 
-                        : "border-neutral-200 hover:bg-neutral-50"
+                        ? "border-black dark:border-white bg-neutral-50 dark:bg-neutral-900 font-bold" 
+                        : "border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-900"
                     }`}
                   >
-                    <span className="text-black">{lang}</span>
-                    {language === lang && <Check className="w-4 h-4 text-black" />}
+                    <span>{lang}</span>
+                    {language === lang && <Check className="w-4 h-4" />}
                   </button>
                 ))}
               </div>
@@ -1681,18 +1953,18 @@ export default function App() {
         {/* OVERLAY MODAL: SECURITY (2FA) */}
         {showSecurityModal && (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Security Console</h3>
-                <button onClick={() => setShowSecurityModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
-                  <X className="w-4 h-4 text-black" />
+            <div className="adex-panel rounded-[24px] p-5 max-w-md w-full space-y-4 text-black dark:text-neutral-100">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200 dark:border-neutral-800">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider">Security Console</h3>
+                <button onClick={() => setShowSecurityModal(false)} className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded cursor-pointer">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-xs font-bold text-black">Two-Factor Authentication</h4>
-                    <p className="text-[10px] text-neutral-600">Secure sign-in verification via phone key</p>
+                    <h4 className="text-xs font-bold">Two-Factor Authentication</h4>
+                    <p className="text-[10px] text-neutral-600 dark:text-neutral-400">Secure sign-in verification via phone key</p>
                   </div>
                   <button
                     type="button"
@@ -1712,8 +1984,8 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <div className="flex justify-end pt-2 border-t border-neutral-200">
-                <button type="button" onClick={() => setShowSecurityModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">Done</button>
+              <div className="flex justify-end pt-2 border-t border-neutral-200 dark:border-neutral-800">
+                <button type="button" onClick={() => setShowSecurityModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold">Done</button>
               </div>
             </div>
           </div>
@@ -1722,22 +1994,22 @@ export default function App() {
         {/* OVERLAY MODAL: SUPPORT */}
         {showSupportModal && (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-sm w-full space-y-4 shadow-xl text-black">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Support Details</h3>
-                <button onClick={() => setShowSupportModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
-                  <X className="w-4 h-4 text-black" />
+            <div className="adex-panel rounded-[24px] p-5 max-w-sm w-full space-y-4 text-black dark:text-neutral-100">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200 dark:border-neutral-800">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider">Support Details</h3>
+                <button onClick={() => setShowSupportModal(false)} className="p-1 hover:bg-neutral-100 dark:hover:bg-neutral-900 rounded cursor-pointer">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="space-y-3 text-xs leading-normal">
-                <p className="text-neutral-700">Need help with your daily statements, GPS connection, or profile updates?</p>
-                <div className="bg-neutral-50 border border-neutral-200 p-3 rounded-lg font-mono space-y-1 text-[11px]">
-                  <div>Email: <span className="font-bold text-black">support@adexng.com</span></div>
-                  <div>Phone: <span className="font-bold text-black">+234 1 800 ADEXNG</span></div>
+                <p className="text-neutral-700 dark:text-neutral-300">Need help with your daily statements, GPS connection, or profile updates?</p>
+                <div className="bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3 rounded-lg font-mono space-y-1 text-[11px]">
+                  <div>Email: <span className="font-bold">support@adexng.com</span></div>
+                  <div>Phone: <span className="font-bold">+234 1 800 ADEXNG</span></div>
                 </div>
               </div>
-              <div className="flex justify-end pt-2 border-t border-neutral-200">
-                <button type="button" onClick={() => setShowSupportModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">Close</button>
+              <div className="flex justify-end pt-2 border-t border-neutral-200 dark:border-neutral-800">
+                <button type="button" onClick={() => setShowSupportModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold">Close</button>
               </div>
             </div>
           </div>
@@ -1746,13 +2018,13 @@ export default function App() {
         {/* LOGOUT CONFIRMATION DIALOG */}
         {showLogoutConfirm && (
           <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-xs w-full space-y-4 shadow-xl text-center text-black">
-              <h3 className="text-xs font-bold text-black uppercase tracking-widest block font-mono">End Session</h3>
-              <p className="text-xs text-neutral-700 leading-relaxed">Are you sure you want to exit your active session?</p>
+            <div className="adex-panel rounded-[24px] p-5 max-w-xs w-full space-y-4 text-center text-black dark:text-neutral-100">
+              <h3 className="text-xs font-bold uppercase tracking-widest block font-mono">End Session</h3>
+              <p className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed">Are you sure you want to exit your active session?</p>
               <div className="flex gap-2 justify-center pt-2">
                 <button
                   onClick={() => setShowLogoutConfirm(false)}
-                  className="adex-btn-secondary py-2 px-3 text-xs bg-white border border-neutral-350 text-black cursor-pointer"
+                  className="adex-btn-secondary py-2 px-3 text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1803,7 +2075,7 @@ export default function App() {
       setNewDriverCode("");
       
       loadDrivers();
-      loadDashboardStats();
+      loadRoleDashboard();
     } catch (err: any) {
       showToast("error", err.message || "Failed driver registration");
     } finally {
@@ -1847,7 +2119,7 @@ export default function App() {
           await fetchApi(`/api/drivers/${driverId}`, { method: "DELETE" });
           showToast("warn", "Driver account deactivated successfully");
           loadDrivers();
-          loadDashboardStats();
+          loadRoleDashboard();
         } catch (err: any) {
           showToast("error", err.message);
         }
@@ -2061,7 +2333,7 @@ export default function App() {
             ) : (
               <form onSubmit={handleForgotPassword} className="space-y-4">
                 <p className="text-xs text-neutral-500 leading-relaxed mb-2">
-                  Enter your registered operational email. The server will display your temporary login credential token.
+                  Enter your registered operational email. A password reset request will be generated for secure delivery.
                 </p>
 
                 {forgotResult && (
@@ -2103,30 +2375,30 @@ export default function App() {
               </form>
             )}
 
-            {/* Sandbox details prefilled widget */}
+            {/* Development-only helper accounts */}
             <div className="mt-6 pt-5 border-t border-neutral-100">
-              <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-2 font-mono">Demo Accounts</span>
+              <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-2 font-mono">Quick Fill</span>
               <div className="grid grid-cols-2 gap-2 text-[11px] text-neutral-600">
                 <button
                   type="button"
                   onClick={() => {
                     setLoginEmail("admin@example.com");
-                    setLoginPassword("admin123");
+                    setLoginPassword("");
                   }}
                   className="p-2.5 bg-neutral-50 hover:bg-neutral-100 rounded-lg border border-neutral-200 text-left transition-all"
                 >
-                  <span className="font-semibold text-neutral-900 block mb-0.5">Fleet Admin</span>
+                  <span className="font-semibold text-neutral-900 block mb-0.5">Admin Email</span>
                   admin@example.com
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setLoginEmail("driver1@example.com");
-                    setLoginPassword("driver123");
+                    setLoginPassword("");
                   }}
                   className="p-2.5 bg-neutral-50 hover:bg-neutral-100 rounded-lg border border-neutral-200 text-left transition-all"
                 >
-                  <span className="font-semibold text-neutral-900 block mb-0.5">Fleet Driver</span>
+                  <span className="font-semibold text-neutral-900 block mb-0.5">Driver Email</span>
                   driver1@example.com
                 </button>
               </div>
@@ -2145,17 +2417,7 @@ export default function App() {
             <img src="/adexng_logo.png" className="w-8 h-8 rounded" alt="ADEXNG Logo" />
             <span className="text-lg font-bold tracking-tight text-neutral-950 uppercase font-mono">ADEXNG</span>
           </div>
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => {
-                setShowLogin(true);
-                setLoginEmail("admin@example.com");
-                setLoginPassword("admin123");
-              }}
-              className="text-sm font-semibold text-neutral-650 hover:text-black hidden sm:inline"
-            >
-              Demo Admin Portal
-            </button>
+              <div className="flex items-center gap-4">
             <button
               onClick={() => setShowLogin(true)}
               className="adex-btn-primary py-2 px-4 rounded-lg text-sm"
@@ -2186,14 +2448,10 @@ export default function App() {
                   Get Started
                 </button>
                 <button
-                  onClick={() => {
-                    setShowLogin(true);
-                    setLoginEmail("admin@example.com");
-                    setLoginPassword("admin123");
-                  }}
+                  onClick={() => setShowLogin(true)}
                   className="adex-btn-secondary py-3.5 px-6 rounded-lg text-sm"
                 >
-                  View Dashboard Demo
+                  Open Sign In
                 </button>
               </div>
             </div>
@@ -2321,12 +2579,12 @@ export default function App() {
     // MOBILE PWA NATIVE EXPERIENCE
     // -------------------------------------------------------------
     return (
-      <div className="h-screen max-h-screen overflow-hidden bg-neutral-50 text-neutral-900 flex flex-col justify-between font-sans">
+      <div className="adex-app-shell adex-mobile-shell h-screen max-h-screen overflow-hidden flex flex-col justify-between font-sans">
         
         {/* Mobile Header Bar */}
-        <header className="bg-black text-white px-4 py-3 flex items-center justify-between sticky top-0 z-40 shadow-sm">
+        <header className="adex-mobile-header px-4 py-3 flex items-center justify-between sticky top-0 z-40">
           <div className="flex items-center gap-2">
-            <img src="/adexng_logo.png" className="w-6 h-6 rounded invert" alt="ADEXNG Logo" />
+            <img src="/adexng_logo.png" className="w-6 h-6 rounded" alt="ADEXNG Logo" />
             <span className="font-mono text-sm font-bold uppercase tracking-wider">ADEXNG</span>
           </div>
 
@@ -2346,7 +2604,7 @@ export default function App() {
             )}
 
             {!isOnline && (
-              <span className="p-1 bg-neutral-700 rounded-full text-amber-500" title="Offline Mode">
+              <span className="p-1 rounded-full text-amber-500 border border-neutral-200 dark:border-neutral-800" title="Offline Mode">
                 <AlertCircle className="w-4 h-4" />
               </span>
             )}
@@ -2354,8 +2612,8 @@ export default function App() {
             {auth.user?.role === "Driver" && (
               <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold font-mono tracking-wider border ${
                 gpsStatus === "Tracking" 
-                  ? "bg-green-500/10 text-green-400 border-green-500/20" 
-                  : "bg-red-500/10 text-red-400 border-red-500/20"
+                  ? "text-green-500 border-green-500/30" 
+                  : "text-red-500 border-red-500/30"
               }`}>
                 <span className={`w-1 h-1 rounded-full ${gpsStatus === "Tracking" ? "bg-green-400 animate-pulse" : "bg-red-400"}`}></span>
                 {gpsStatus === "Tracking" ? "GPS ACTIVE" : "GPS OFF"}
@@ -2365,7 +2623,7 @@ export default function App() {
             {/* Avatar shortcut */}
             <div
               onClick={() => setMobileTab("profile")}
-              className="w-7 h-7 rounded-full bg-neutral-800 text-white border border-neutral-700 flex items-center justify-center text-xs font-bold uppercase cursor-pointer"
+              className="w-8 h-8 rounded-2xl border border-neutral-200 dark:border-neutral-800 flex items-center justify-center text-xs font-bold uppercase cursor-pointer"
             >
               {auth.user?.name.slice(0, 2)}
             </div>
@@ -2373,7 +2631,7 @@ export default function App() {
         </header>
 
         {/* Dynamic Mobile View Body */}
-        <main className="flex-1 p-4 pb-20 overflow-y-auto">
+        <main className="adex-mobile-body flex-1 p-4 pb-24 overflow-y-auto">
           {/* OFFLINE STATUS HEADER BANNER */}
           {!isOnline && (
             <div className="mb-4 p-2.5 bg-amber-500 text-black rounded-lg text-[10px] font-bold flex items-center gap-1.5 shadow-sm leading-tight">
@@ -2384,550 +2642,870 @@ export default function App() {
 
           {/* MOBILE TAB: HOME (Driver/Admin Dashboard Command Center) */}
           {mobileTab === "home" && (
-            <div className="space-y-4 animate-fade-in pb-8">
-              {/* Driver greeting & Code */}
-              <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-neutral-100 shadow-xs">
+            <div className="space-y-5 animate-fade-in pb-8">
+              <div className="adex-mobile-card flex justify-between items-start p-4 rounded-[24px]">
                 <div>
                   <h3 className="text-base font-extrabold text-neutral-900 tracking-tight">Hello, {auth.user?.name}</h3>
                   <span className="text-[10px] font-mono text-neutral-400 font-semibold block mt-0.5">{getReadableTodayString()}</span>
                 </div>
-                {auth.driverProfile && (
-                  <div className="text-right">
-                    <span className="px-2.5 py-1 bg-black text-white rounded-lg text-[9px] font-mono uppercase font-black tracking-wider shadow-sm">
-                      {auth.driverProfile.driverCode}
-                    </span>
-                  </div>
-                )}
+                <div className="text-right">
+                  <span className="px-2.5 py-1 bg-black text-white rounded-2xl text-[9px] font-mono uppercase font-black tracking-wider shadow-sm">
+                    {auth.user?.role === "Driver" ? auth.driverProfile?.driverCode || "DRV" : "ADMIN"}
+                  </span>
+                </div>
               </div>
 
-              {/* Driver Shift Controller (Trip Toggle Button Component) - Only visible to Drivers */}
-              {auth.user?.role === "Driver" && (
-                <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs flex items-center justify-between min-h-[72px]">
-                  <div className="flex flex-col gap-0.5">
-                    <div className="text-[10px] text-neutral-450 uppercase font-mono tracking-wider">Vehicle: {auth.driverProfile?.vehicleNumber || "LAG-888-AB"}</div>
-                    <div className="flex items-center gap-1.5">
-                      <span className={`w-2 h-2 rounded-full ${activeTrip ? "bg-green-500 animate-pulse" : "bg-neutral-400"}`}></span>
-                      <span className="text-xs font-bold text-neutral-900 uppercase">
-                        {activeTrip ? `Online • ${(activeTrip.totalDistance || 0).toFixed(2)} KM` : "Offline"}
-                      </span>
+              {auth.user?.role === "Driver" ? (
+                <>
+                  <div className="rounded-[28px] bg-black text-white p-5 space-y-4 shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-[0.24em] font-bold text-neutral-400">{driverHeroLabel}</div>
+                        <div className="text-3xl font-black font-mono tracking-tight mt-2">{formatNaira(driverHeroValue)}</div>
+                        <p className="text-xs text-neutral-300 mt-2 leading-relaxed">
+                          {driverPendingApproval
+                            ? "This figure is from your latest submitted report. Weekly and monthly rankings update after approval."
+                            : "Official take-home is based on approved reports only."}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] text-neutral-500 uppercase tracking-[0.22em] font-bold">Status</div>
+                        <div className="mt-2">{latestDriverSubmission ? getStatusBadge(latestDriverSubmission.status as SubmissionStatus) : getStatusBadge("Draft")}</div>
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {activeTrip && (
+                    <div className="grid grid-cols-2 gap-2">
                       <button
-                        onClick={activeTrip.status === "Active" ? handlePauseTrip : handleResumeTrip}
-                        className="p-2.5 bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 text-neutral-800 rounded-lg text-xs font-bold flex items-center justify-center min-h-[38px] cursor-pointer"
-                        title={activeTrip.status === "Active" ? "Pause Shift" : "Resume Shift"}
+                        onClick={() => { setMobileTab("dailyops"); setCurrentStep(1); }}
+                        className="rounded-[20px] border border-white/15 bg-white text-black py-3 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
                       >
-                        {activeTrip.status === "Active" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                        <Plus className="w-4 h-4" /> Submit Report
                       </button>
-                    )}
-                    <button
-                      onClick={activeTrip ? handleCompleteTrip : handleStartTrip}
-                      disabled={activeTrip ? completeTripLoading : startTripLoading}
-                      className={`px-4 py-2.5 text-white rounded-lg text-xs font-bold min-h-[38px] flex items-center justify-center gap-1 cursor-pointer transition-all active:scale-98 ${
-                        activeTrip ? "bg-red-600 hover:bg-red-700" : "bg-black hover:bg-neutral-900"
-                      }`}
-                    >
-                      {(activeTrip ? completeTripLoading : startTripLoading) ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : activeTrip ? (
-                        "End Shift"
-                      ) : (
-                        "Start Shift"
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Submit Daily Operations CTA Button - Only visible to Drivers */}
-              {auth.user?.role === "Driver" && (
-                <button
-                  onClick={() => { setMobileTab("dailyops"); setCurrentStep(1); }}
-                  className="w-full bg-black text-white hover:bg-neutral-900 rounded-xl py-3.5 text-xs font-bold flex items-center justify-center gap-2 min-h-[48px] transition-all cursor-pointer shadow-sm active:scale-98"
-                >
-                  <Plus className="w-4 h-4 text-white" /> Submit Daily Operations
-                </button>
-              )}
-
-              {/* Key Metrics Grid */}
-              <div className="grid grid-cols-2 gap-3">
-                {/* Today's Earnings Card */}
-                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
-                  <div className="text-lg font-black font-mono tracking-tight text-neutral-950">
-                    {formatNaira(todayStats.totalIncome - todayStats.totalExpenses)}
-                  </div>
-                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Today's Earnings</div>
-                </div>
-                
-                {/* Cash in Hand Card */}
-                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
-                  <div className="text-lg font-black font-mono tracking-tight text-neutral-950">
-                    {formatNaira(todayStats.totalCashInHand)}
-                  </div>
-                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Cash in Hand</div>
-                </div>
-
-                {/* Pending Receipts Card */}
-                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
-                  <div className="text-lg font-black font-mono tracking-tight text-neutral-950">
-                    {pendingSyncList.reduce((acc, op) => acc + (op.receipts?.length || 0), 0)}
-                  </div>
-                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Pending Receipts</div>
-                </div>
-
-                {/* Submission Status Card */}
-                <div className="bg-white border border-neutral-200 p-3.5 rounded-xl shadow-xs text-left flex flex-col justify-center h-20">
-                  <div className={`text-xs font-black uppercase tracking-wider font-sans mt-0.5 ${
-                    getTodaySubmissionStatus() === "Approved" 
-                      ? "text-green-600" 
-                      : getTodaySubmissionStatus() === "Rejected"
-                      ? "text-red-600"
-                      : "text-amber-500"
-                  }`}>
-                    {getTodaySubmissionStatus()}
-                  </div>
-                  <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider mt-0.5">Submission Status</div>
-                </div>
-              </div>
-              {/* DRIVER STATEMENTS HISTORY LIST CARD */}
-              <div className="space-y-3 pt-2">
-                <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Today's Operations Log</h4>
-                <div className="space-y-3">
-                  {operations.slice(0, 3).map((op: any) => (
-                    <div key={op._id} className="bg-white border border-neutral-100 p-4 rounded-xl shadow-xs space-y-3">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="font-extrabold font-mono text-neutral-950">{op.date}</span>
-                        {getStatusBadge(op.status)}
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 text-[10px] text-neutral-500 border-t border-neutral-100 pt-2.5 font-mono">
-                        <div>
-                          <span className="block text-[8px] text-neutral-400 font-sans uppercase font-semibold">Earnings</span>
-                          <span className="font-bold text-neutral-900">{formatNaira(op.earnings)}</span>
-                        </div>
-                        <div>
-                          <span className="block text-[8px] text-neutral-400 font-sans uppercase font-semibold">Expenses</span>
-                          <span>{formatNaira(op.expenses.totalExpenses)}</span>
-                        </div>
-                        <div>
-                          <span className="block text-[8px] text-neutral-400 font-sans uppercase font-semibold">Cash pocket</span>
-                          <span className="font-bold text-neutral-900">{formatNaira(op.cash.cashInHand)}</span>
-                        </div>
-                      </div>
-                      {op.notes && (
-                        <p className="text-[10px] italic text-neutral-600 bg-neutral-50 p-2 rounded-lg border border-neutral-100">"{op.notes}"</p>
-                      )}
-
-                      {/* Admin Quick Review Card shortcuts */}
-                      {isAdmin && op.status === "Submitted" && (
-                        <div className="flex gap-2 pt-2.5 border-t border-neutral-100 justify-end">
-                          <button
-                            onClick={() => handleApproveOp(op._id)}
-                            className="bg-black hover:bg-neutral-900 text-white px-3.5 py-2 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            onClick={() => setReviewingOp(op)}
-                            className="bg-red-50 hover:bg-red-100 text-red-600 px-3.5 py-2 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer border border-red-100"
-                          >
-                            Review Details
-                          </button>
-                        </div>
-                      )}
+                      <button
+                        onClick={() => setMobileTab("history")}
+                        className="rounded-[20px] border border-white/15 py-3 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <History className="w-4 h-4" /> View History
+                      </button>
                     </div>
-                  ))}
-                  {operations.length === 0 && (
-                    <p className="text-[10px] text-neutral-400 text-center py-6 bg-white border border-neutral-100 rounded-xl">No operations logged.</p>
-                  )}
-                </div>
-              </div>
-
-              {/* COMPLETED SHIFT TRIPS LOG - Consolidated on Home tab */}
-              {auth.user?.role === "Driver" && (
-                <div className="space-y-3 pt-2">
-                  <div className="flex justify-between items-center">
-                    <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Completed Shifts Log</h4>
-                    <span className="text-[10px] text-neutral-400 font-mono font-bold">({tripList.length})</span>
                   </div>
-                  <div className="space-y-2.5">
-                    {tripList.slice(0, 3).map((t) => (
-                      <div key={t._id} className="bg-white border border-neutral-250 p-4 rounded-xl shadow-xs space-y-2.5 font-mono text-[10px]">
-                        <div className="flex justify-between items-center">
-                          <span className="text-neutral-500 font-bold font-sans">Shift: {new Date(t.startTime).toLocaleDateString()}</span>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[8px] font-extrabold bg-neutral-150 text-neutral-700 uppercase tracking-wider">
-                            Completed
+
+                  {auth.user?.role === "Driver" && (
+                    <div className="adex-mobile-card p-4 rounded-[24px] flex items-center justify-between min-h-[72px]">
+                      <div className="flex flex-col gap-0.5">
+                        <div className="text-[10px] text-neutral-500 dark:text-neutral-400 uppercase font-mono tracking-wider">Vehicle: {auth.driverProfile?.vehicleNumber || "LAG-888-AB"}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className={`w-2 h-2 rounded-full ${activeTrip ? "bg-green-500 animate-pulse" : "bg-neutral-400"}`}></span>
+                          <span className="text-xs font-bold text-neutral-900 uppercase">
+                            {activeTrip ? `Shift live • ${(activeTrip.totalDistance || 0).toFixed(2)} KM` : "Shift offline"}
                           </span>
                         </div>
-                        <div className="flex justify-between border-t border-neutral-100 pt-2 font-mono">
-                          <span>Odometer: <b className="text-neutral-900 font-bold">{(t.totalDistance || 0).toFixed(2)} KM</b></span>
-                          <span>Duration: <b className="text-neutral-900 font-bold">{Math.round((t.duration || 0) / 60)} Mins</b></span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {activeTrip && (
+                          <button
+                            onClick={activeTrip.status === "Active" ? handlePauseTrip : handleResumeTrip}
+                            className="p-2.5 border border-neutral-200 dark:border-neutral-800 text-neutral-800 dark:text-neutral-100 rounded-2xl text-xs font-bold flex items-center justify-center min-h-[38px] cursor-pointer"
+                          >
+                            {activeTrip.status === "Active" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={Boolean(activeTrip)}
+                          aria-label={activeTrip ? "Turn shift off" : "Turn shift on"}
+                          onClick={activeTrip ? handleCompleteTrip : handleStartTrip}
+                          disabled={activeTrip ? completeTripLoading : startTripLoading}
+                          className={`flex items-center gap-3 rounded-full border px-3 py-2 min-h-[42px] transition-all cursor-pointer ${
+                            activeTrip
+                              ? "border-black bg-black text-white"
+                              : "border-neutral-200 bg-white text-neutral-900"
+                          } ${(activeTrip ? completeTripLoading : startTripLoading) ? "opacity-70 cursor-wait" : ""}`}
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.18em]">
+                            {activeTrip ? "Shift On" : "Shift Off"}
+                          </div>
+                          <div
+                            className={`relative h-6 w-11 rounded-full transition-colors ${
+                              activeTrip ? "bg-white/30" : "bg-neutral-200"
+                            }`}
+                          >
+                            <span
+                              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                                activeTrip ? "translate-x-5" : "translate-x-0.5 bg-black"
+                              } flex items-center justify-center`}
+                            >
+                              {(activeTrip ? completeTripLoading : startTripLoading) ? (
+                                <RefreshCw className={`w-3 h-3 animate-spin ${activeTrip ? "text-black" : "text-white"}`} />
+                              ) : null}
+                            </span>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="adex-mobile-card p-4 rounded-[24px] space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.22em] font-mono">Weekly earnings progress</div>
+                        <div className="text-sm font-extrabold text-neutral-950 mt-1">
+                          {formatNaira(driverEarnings?.weekToDateEarnings || 0)}
+                        </div>
+                      </div>
+                      <div className="text-right text-[10px] text-neutral-500 font-mono">
+                        {driverEarnings?.weekStart} - {driverEarnings?.weekEnd}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-7 gap-2">
+                      {(driverEarnings?.weekProgress || []).map((point) => (
+                        <div key={point.date} className="space-y-2">
+                          <div className={`h-20 rounded-[18px] border px-2 py-3 flex flex-col justify-end ${point.isApproved ? "border-neutral-900" : "border-neutral-200"}`}>
+                            <div className="text-[10px] font-black font-mono text-neutral-950 leading-tight">{point.earnings > 0 ? `${Math.round(point.earnings / 1000)}k` : "--"}</div>
+                            <div className={`mt-2 h-2 rounded-full ${point.isApproved ? "bg-black" : "bg-neutral-200"}`}></div>
+                          </div>
+                          <div className="text-[9px] text-center font-bold uppercase tracking-wider text-neutral-400">{point.label.slice(0, 2)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Month to date</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{formatNaira(driverEarnings?.monthToDateEarnings || 0)}</div>
+                    </div>
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Current rank</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">
+                        {driverEarnings?.monthlyRank.rank ? `#${driverEarnings.monthlyRank.rank}` : "--"}
+                      </div>
+                      <div className="text-[10px] text-neutral-500 mt-1">
+                        of {driverEarnings?.monthlyRank.totalDriversRanked || 0} drivers
+                      </div>
+                    </div>
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Best day this month</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">
+                        {formatNaira(driverEarnings?.monthlyBestDay?.earnings || 0)}
+                      </div>
+                      <div className="text-[10px] text-neutral-500 mt-1">
+                        {driverEarnings?.monthlyBestDay ? formatLagosHumanDate(driverEarnings.monthlyBestDay.date) : "No approved day yet"}
+                      </div>
+                    </div>
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Top driver benchmark</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">
+                        {formatNaira(driverEarnings?.monthlyRank.topEarnings || 0)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 pt-2">
+                    <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Recent statements</h4>
+                    <div className="space-y-3">
+                      {operations.slice(0, 3).map((op: any) => (
+                        <div key={op._id} className="bg-white border border-neutral-100 p-4 rounded-xl shadow-xs space-y-3">
+                          <div className="flex justify-between items-start">
+                            <div>
+                              <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-neutral-400">{formatLagosHumanDate(op.date)}</div>
+                              <div className="text-2xl font-black font-mono tracking-tight text-neutral-950 mt-1">{formatNaira(op.earnings)}</div>
+                            </div>
+                            {getStatusBadge(op.status)}
+                          </div>
+                          <div className="grid grid-cols-2 gap-3 text-[11px] border-t border-neutral-100 pt-3">
+                            <div><span className="block text-neutral-400 uppercase tracking-wider text-[9px] font-bold">Expenses</span><span className="font-mono text-neutral-700">{formatNaira(op.expenses.totalExpenses)}</span></div>
+                            <div><span className="block text-neutral-400 uppercase tracking-wider text-[9px] font-bold">Cash pocket</span><span className="font-mono font-bold text-neutral-900">{formatNaira(op.cash.cashInHand)}</span></div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-[28px] bg-black text-white p-5 space-y-4 shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-[0.24em] font-bold text-neutral-400">Operations command</div>
+                        <div className="text-3xl font-black font-mono tracking-tight mt-2">{formatNaira(adminDashboard?.approvedEarnings.today || 0)}</div>
+                        <p className="text-xs text-neutral-300 mt-2 leading-relaxed">
+                          Approved earnings cleared today across the fleet. Queue health and live trip visibility sit underneath this command layer.
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] text-neutral-500 uppercase tracking-[0.22em] font-bold">Queue</div>
+                        <div className="mt-2 text-xl font-black font-mono">{adminDashboard?.approval.pendingApprovalCount || 0}</div>
+                        <div className="text-[10px] text-neutral-400 mt-1">pending approval</div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => setMobileTab("tracking")}
+                        className="rounded-[20px] border border-white/15 bg-white text-black py-3 text-xs font-bold flex items-center justify-center gap-2"
+                      >
+                        <Map className="w-4 h-4" /> Open Trip Dashboard
+                      </button>
+                      <button
+                        onClick={() => setMobileTab("dailyops")}
+                        className="rounded-[20px] border border-white/15 py-3 text-xs font-bold flex items-center justify-center gap-2"
+                      >
+                        <ReceiptText className="w-4 h-4" /> Review Operations
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Approved week</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{formatNaira(adminDashboard?.approvedEarnings.week || 0)}</div>
+                    </div>
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Approved month</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{formatNaira(adminDashboard?.approvedEarnings.month || 0)}</div>
+                    </div>
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Compliance</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{adminDashboard?.approval.compliancePercentage || 0}%</div>
+                    </div>
+                    <div className="adex-mobile-card p-4 rounded-[22px]">
+                      <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Active trips</div>
+                      <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{adminDashboard?.fleet.activeTrips || 0}</div>
+                    </div>
+                  </div>
+
+                  <div className="adex-mobile-card p-4 rounded-[24px] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Fleet pulse</h4>
+                        <div className="text-sm font-extrabold text-neutral-950 mt-1">Live command posture</div>
+                      </div>
+                      <CircleDot className="w-4 h-4 text-neutral-400" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-[20px] border border-neutral-200 p-4">
+                        <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Vehicles online</div>
+                        <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{adminDashboard?.fleet.vehiclesOnline || 0}</div>
+                      </div>
+                      <div className="rounded-[20px] border border-neutral-200 p-4">
+                        <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Approved today</div>
+                        <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{adminDashboard?.approval.approvedTodayCount || 0}</div>
+                      </div>
+                      <div className="rounded-[20px] border border-neutral-200 p-4">
+                        <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Submitted today</div>
+                        <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{adminDashboard?.approval.submittedTodayCount || 0}</div>
+                      </div>
+                      <div className="rounded-[20px] border border-neutral-200 p-4">
+                        <div className="text-[9px] text-neutral-450 font-bold uppercase tracking-wider">Completed trips</div>
+                        <div className="text-lg font-black font-mono tracking-tight text-neutral-950 mt-2">{adminDashboard?.fleet.completedTrips || 0}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="adex-mobile-card p-4 rounded-[24px] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Top earners this month</h4>
+                      <Trophy className="w-4 h-4 text-neutral-400" />
+                    </div>
+                    {(adminDashboard?.topEarners || []).slice(0, 3).map((entry) => (
+                      <div key={entry.driverId} className="flex items-center justify-between py-2 border-b last:border-b-0 border-neutral-100">
+                        <div>
+                          <div className="text-sm font-bold text-neutral-950">#{entry.rank} {entry.driverName}</div>
+                          <div className="text-[10px] text-neutral-500 font-mono">{entry.vehicleNumber}</div>
+                        </div>
+                        <div className="text-sm font-black font-mono text-neutral-950">{formatNaira(entry.earnings)}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="adex-mobile-card p-4 rounded-[24px] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Approval queue</h4>
+                      <ShieldCheck className="w-4 h-4 text-neutral-400" />
+                    </div>
+                    {(operations.filter((op) => op.status === "Submitted" || op.status === "Reviewed").slice(0, 3)).map((op: any) => (
+                      <button key={op._id} onClick={() => setReviewingOp(op)} className="w-full text-left border border-neutral-200 rounded-[20px] p-3 cursor-pointer bg-white">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-neutral-950">{op.driverName || "Driver"}</div>
+                            <div className="text-[10px] text-neutral-500 mt-1 font-mono">{op.vehicleNumber || "No vehicle"}</div>
+                          </div>
+                          {getStatusBadge(op.status)}
+                        </div>
+                        <div className="mt-3 flex items-center justify-between text-[10px] text-neutral-500">
+                          <span>{formatLagosHumanDate(op.date)}</span>
+                          <span className="font-mono font-bold text-neutral-900">{formatNaira(op.earnings)}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="adex-mobile-card p-4 rounded-[24px] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest font-mono">Recently approved</h4>
+                      <CheckCircle2 className="w-4 h-4 text-neutral-400" />
+                    </div>
+                    {(adminDashboard?.recentApprovedOperations || []).slice(0, 3).map((op) => (
+                      <div key={op._id} className="border border-neutral-200 rounded-[20px] p-3 bg-white">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-sm font-bold text-neutral-950">{op.driverName}</div>
+                            <div className="text-[10px] text-neutral-500 font-mono mt-1">{formatLagosHumanDate(op.date)} • {op.vehicleNumber}</div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-sm font-black font-mono text-neutral-950">{formatNaira(op.earnings)}</div>
+                            <div className="text-[10px] text-neutral-400 mt-1">cash {formatNaira(op.cashInHand)}</div>
+                          </div>
                         </div>
                       </div>
                     ))}
-                    {tripList.length === 0 && (
-                      <p className="text-[10px] text-neutral-400 text-center py-6 bg-white border border-neutral-100 rounded-xl">No shifts logged today.</p>
-                    )}
                   </div>
-                </div>
+                </>
               )}
             </div>
           )}
 
           {/* MOBILE TAB: DAILY OPERATIONS WIZARD */}
           {mobileTab === "dailyops" && (
-            <div className="space-y-4 animate-fade-in pb-8">
-              <div className="bg-white border border-neutral-100 p-5 rounded-xl shadow-xs space-y-4">
-                <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
-                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider font-mono">Report Wizard Step {currentStep} of 6</span>
-                  <button onClick={() => { resetWizardForm(); setMobileTab("home"); }} className="p-1 hover:bg-neutral-100 rounded">
-                    <X className="w-4.5 h-4.5 text-neutral-450" />
+            <div className="-mx-4 -mt-4 -mb-8 h-[calc(100vh-7.75rem)] animate-fade-in flex flex-col overflow-hidden">
+              <div className="sticky top-0 z-20 adex-mobile-header px-4 pt-4 pb-3 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.22em] font-mono block">
+                      Daily Operations
+                    </span>
+                    <h3 className="text-lg font-extrabold text-neutral-950 tracking-tight mt-1">
+                      {submittedSuccessOperation ? "Submission complete" : activeWizardStep.title}
+                    </h3>
+                    <p className="text-[11px] text-neutral-500 mt-1 leading-relaxed">
+                      {submittedSuccessOperation
+                        ? "Your report has been saved successfully. You can reload it for editing or reopen the submitted statement."
+                        : activeWizardStep.description}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      resetWizardForm();
+                      setMobileTab("home");
+                    }}
+                    className="p-2 border border-neutral-200 rounded-2xl hover:bg-neutral-50 cursor-pointer"
+                  >
+                    <X className="w-4 h-4 text-neutral-500" />
                   </button>
                 </div>
 
-                {/* Progress Ring indicator */}
-                <div className="w-full bg-neutral-100 h-1.5 rounded-full overflow-hidden">
-                  <div className="bg-black h-full transition-all duration-300" style={{ width: `${(currentStep / 6) * 100}%` }}></div>
+                {!submittedSuccessOperation && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.18em] font-mono">
+                      Step {currentStep} of {totalWizardSteps}
+                    </span>
+                    <span className="text-[10px] font-semibold text-neutral-500">
+                      Swipe to move between cards
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-2">
+                    {wizardStepMeta.map((step) => (
+                      <button
+                        key={step.step}
+                        type="button"
+                        onClick={() => goToWizardStep(step.step)}
+                        className={`rounded-full h-2.5 transition-all cursor-pointer ${
+                          step.step === currentStep
+                            ? "bg-black"
+                            : step.step < currentStep
+                            ? "bg-neutral-400"
+                            : "bg-neutral-200"
+                        }`}
+                        aria-label={`Go to step ${step.step}`}
+                      />
+                    ))}
+                  </div>
                 </div>
+                )}
+              </div>
 
-                <div className="min-h-[240px] flex flex-col justify-between">
-                  {/* STEP 1: INCOME LEDGER */}
-                  {currentStep === 1 && (
-                    <div className="space-y-4 step-transition">
-                      <div>
-                        <h3 className="text-base font-bold text-neutral-950">Record shift income</h3>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">Input online pay stats and physical cash fares collected.</p>
-                      </div>
-                      <div>
-                        <label className="adex-label text-[10px] font-bold">Uber Online Pay (₦)</label>
-                        <input
-                          type="number"
-                          placeholder="0"
-                          value={uberPay}
-                          onChange={(e) => setUberPay(e.target.value === "" ? "" : Number(e.target.value))}
-                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
-                        />
-                      </div>
-                      <div>
-                        <label className="adex-label text-[10px] font-bold">Offline Trips Cash (₦)</label>
-                        <input
-                          type="number"
-                          placeholder="0"
-                          value={offlinePay}
-                          onChange={(e) => setOfflinePay(e.target.value === "" ? "" : Number(e.target.value))}
-                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
-                        />
-                      </div>
+              {/* Hidden File Inputs for native mobile interaction */}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                ref={cameraInputRef}
+                onChange={(e) => handleFileChange(e, true)}
+                className="hidden"
+              />
+              {submittedSuccessOperation ? (
+                <div className="flex-1 px-4 pt-4 pb-24 overflow-hidden">
+                  <div className="adex-mobile-card rounded-[30px] p-5 h-full flex flex-col overflow-hidden">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em] font-mono">
+                        Success
+                      </span>
+                      <h4 className="text-xl font-extrabold text-neutral-950 tracking-tight">
+                        Operations report submitted
+                      </h4>
+                      <p className="text-sm text-neutral-500">
+                        The statement for {submittedSuccessOperation.date} has been stored. You can load it back into the form to make changes or reopen the statement view.
+                      </p>
                     </div>
-                  )}
 
-                  {/* STEP 2: EXPENSES LEDGER */}
-                  {currentStep === 2 && (
-                    <div className="space-y-4 step-transition">
-                      <div>
-                        <h3 className="text-base font-bold text-neutral-950">Record shift expenses</h3>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">Input petrol fuel expenditures and miscellaneous log values.</p>
-                      </div>
-                      <div>
-                        <label className="adex-label text-[10px] font-bold">Petrol / Fuel Cost (₦)</label>
-                        <input
-                          type="number"
-                          placeholder="0"
-                          value={fuel}
-                          onChange={(e) => setFuel(e.target.value === "" ? "" : Number(e.target.value))}
-                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
-                        />
-                      </div>
-                      <div>
-                        <label className="adex-label text-[10px] font-bold">Other/Misc Expenses (₦)</label>
-                        <input
-                          type="number"
-                          placeholder="0"
-                          value={otherExpenses}
-                          onChange={(e) => setOtherExpenses(e.target.value === "" ? "" : Number(e.target.value))}
-                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* STEP 3: PHYSICAL CASH POSITION */}
-                  {currentStep === 3 && (
-                    <div className="space-y-4 step-transition">
-                      <div>
-                        <h3 className="text-base font-bold text-neutral-950">Physical cash flow</h3>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">Input total cash collected and bank deposit values.</p>
-                      </div>
-                      <div>
-                        <label className="adex-label text-[10px] font-bold">Total Cash Collected (₦)</label>
-                        <input
-                          type="number"
-                          placeholder="0"
-                          value={cashCollected}
-                          onChange={(e) => setCashCollected(e.target.value === "" ? "" : Number(e.target.value))}
-                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
-                        />
-                      </div>
-                      <div>
-                        <label className="adex-label text-[10px] font-bold">Bank Deposit Made (₦)</label>
-                        <input
-                          type="number"
-                          placeholder="0"
-                          value={cashDeposit}
-                          onChange={(e) => setCashDeposit(e.target.value === "" ? "" : Number(e.target.value))}
-                          className="adex-input h-12 text-xs font-mono rounded-lg border-neutral-200"
-                        />
-                      </div>
-                      <div className="bg-neutral-50 p-3 rounded-lg border border-neutral-200">
-                        <span className="adex-label text-[10px] block mb-0.5">Brought Forward Cash Balance</span>
-                        <span className="text-sm font-bold text-neutral-850 font-mono">{formatNaira(cashBefore)}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* STEP 4: RECEIPTS MULTI-UPLOAD EXP */}
-                  {currentStep === 4 && (
-                    <div className="space-y-4 step-transition">
-                      <div>
-                        <h3 className="text-base font-bold text-neutral-950">Receipt photos upload</h3>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">Capture or upload receipt photos to verify shift expenses.</p>
-                      </div>
-
-                      {/* Hidden File Inputs for native mobile interaction */}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        ref={cameraInputRef}
-                        onChange={(e) => handleFileChange(e, true)}
-                        className="hidden"
-                      />
-                      <input
-                        type="file"
-                        accept="image/*"
-                        ref={fileInputRef}
-                        onChange={(e) => handleFileChange(e, false)}
-                        className="hidden"
-                      />
-
-                      <div className="p-3.5 bg-neutral-50 border border-neutral-200 rounded-xl space-y-3">
-                        {/* Receipt Uploader Touch Target */}
-                        {!activeReceiptPhoto ? (
-                          <div 
-                            onClick={() => cameraInputRef.current?.click()}
-                            className="border border-dashed border-neutral-350 hover:border-neutral-400 rounded-lg p-5 text-center cursor-pointer space-y-2 py-6 bg-white transition-colors"
-                          >
-                            <div className="w-10 h-10 rounded-full bg-neutral-50 flex items-center justify-center mx-auto text-neutral-500">
-                              <Camera className="w-5 h-5" />
-                            </div>
-                            <div className="text-xs font-bold text-neutral-800">Tap to Capture Receipt</div>
-                            <div className="text-[9px] text-neutral-450">Uses phone camera natively</div>
+                    <div className="mt-5 flex-1 overflow-y-auto pr-1 space-y-4">
+                      <div className="rounded-[28px] border border-neutral-200 bg-neutral-50 p-5 space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-2xl bg-black text-white flex items-center justify-center">
+                            <Check className="w-5 h-5" />
                           </div>
-                        ) : (
-                          <div className="relative rounded-lg overflow-hidden border border-neutral-200 bg-white aspect-video max-h-36 flex items-center justify-center">
-                            {activeReceiptPhoto.toLowerCase().endsWith(".pdf") || activeReceiptPhoto.includes("application/pdf") ? (
-                              <div className="flex flex-col items-center justify-center text-neutral-605 space-y-1">
-                                <FileText className="w-8 h-8 text-red-500" />
-                                <span className="text-[10px] font-semibold">PDF Document Uploaded</span>
-                              </div>
-                            ) : (
-                              <img src={activeReceiptPhoto} className="w-full h-full object-cover" alt="Receipt Preview" />
-                            )}
-                            <div className="absolute bottom-2 right-2 flex gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => cameraInputRef.current?.click()}
-                                className="bg-white hover:bg-neutral-50 text-neutral-800 p-1.5 rounded shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer min-h-[32px] min-w-[32px]"
-                                title="Replace Photo"
-                              >
-                                <Camera className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveReceiptPhoto(null)}
-                                className="bg-white hover:bg-red-50 text-red-600 p-1.5 rounded shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer min-h-[32px] min-w-[32px]"
-                                title="Remove Photo"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                          <div>
+                            <div className="text-sm font-bold text-neutral-950">Submission saved successfully</div>
+                            <div className="text-[11px] text-neutral-500 mt-1">
+                              Net earnings, cash position, receipts, and notes are attached to this report.
                             </div>
                           </div>
-                        )}
-
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => cameraInputRef.current?.click()}
-                            className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px] rounded-lg"
-                          >
-                            <Camera className="w-4 h-4 text-neutral-600" /> Camera
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="flex-1 adex-btn-secondary text-[11px] py-2.5 gap-1.5 min-h-[44px] rounded-lg"
-                          >
-                            <ImageIcon className="w-4 h-4 text-neutral-600" /> Gallery
-                          </button>
                         </div>
+                      </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="adex-label text-[10px] font-bold">Category</label>
-                            <select
-                              value={activeReceiptCategory}
-                              onChange={(e) => setActiveReceiptCategory(e.target.value)}
-                              className="adex-input h-10 text-xs rounded-lg border-neutral-200"
-                            >
-                              <option value="Fuel">Fuel</option>
-                              <option value="Maintenance">Maintenance</option>
-                              <option value="Tolls">Tolls</option>
-                              <option value="Misc">Misc</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="adex-label text-[10px] font-bold">Amount (₦)</label>
+                      <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                        <div className="flex justify-between text-sm">
+                          <span className="text-neutral-500">Net Earnings</span>
+                          <span className="font-black font-mono text-neutral-950">{formatNaira(submittedSuccessOperation.earnings || 0)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-neutral-500">Official Week-to-Date</span>
+                          <span className="font-black font-mono text-neutral-950">{formatNaira(driverEarnings?.weekToDateEarnings || 0)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-neutral-500">Official Month-to-Date</span>
+                          <span className="font-black font-mono text-neutral-950">{formatNaira(driverEarnings?.monthToDateEarnings || 0)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-neutral-500">Current Monthly Rank</span>
+                          <span className="font-black font-mono text-neutral-950">
+                            {driverEarnings?.monthlyRank.rank ? `#${driverEarnings.monthlyRank.rank}` : "--"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-neutral-500">Closing Cash</span>
+                          <span className="font-black font-mono text-neutral-950">{formatNaira(submittedSuccessOperation.cash?.cashInHand || 0)}</span>
+                        </div>
+                      </div>
+
+                      <div className="rounded-[24px] border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-600 leading-relaxed">
+                        {driverPendingApproval
+                          ? "This report is waiting for approval. Weekly bonus base and monthly recognition totals will update when operations approves it."
+                          : "This report is already reflected in your official weekly and monthly earnings standings."}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => loadOperationIntoWizard(submittedSuccessOperation, 1)}
+                          className="adex-btn-secondary min-h-[52px] rounded-2xl text-sm"
+                        >
+                          Edit Submitted
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => loadOperationIntoWizard(submittedSuccessOperation, 5)}
+                          className="adex-btn-secondary min-h-[52px] rounded-2xl text-sm"
+                        >
+                          View Statement
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+              <div className="flex-1 px-4 pt-4 overflow-hidden">
+                <div
+                  className="h-full overflow-hidden"
+                  onTouchStart={(e) => {
+                    wizardTouchStartRef.current = e.changedTouches[0]?.clientX ?? null;
+                  }}
+                  onTouchEnd={(e) => {
+                    const startX = wizardTouchStartRef.current;
+                    const endX = e.changedTouches[0]?.clientX ?? null;
+                    if (startX == null || endX == null) return;
+                    const deltaX = endX - startX;
+                    if (Math.abs(deltaX) < 55) return;
+                    if (deltaX < 0) goToWizardStep(currentStep + 1);
+                    else goToWizardStep(currentStep - 1);
+                    wizardTouchStartRef.current = null;
+                  }}
+                >
+                  <div
+                    className="flex h-full transition-transform duration-300 ease-in-out"
+                    style={{ transform: `translateX(-${(currentStep - 1) * 100}%)` }}
+                  >
+                    <section className="w-full shrink-0 h-full">
+                      <div className="adex-mobile-card rounded-[30px] p-5 h-full flex flex-col overflow-hidden">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em] font-mono">
+                            {wizardStepMeta[0].eyebrow}
+                          </span>
+                          <h4 className="text-xl font-extrabold text-neutral-950 tracking-tight">
+                            Shift revenue capture
+                          </h4>
+                          <p className="text-sm text-neutral-500">
+                            Start with the two biggest figures so the rest of the report stays grounded.
+                          </p>
+                        </div>
+                        <div className="mt-5 flex-1 overflow-y-auto pr-1 space-y-4">
+                          <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                            <label className="adex-label text-[10px] font-bold">Uber Online Pay (₦)</label>
                             <input
                               type="number"
+                              inputMode="decimal"
                               placeholder="0"
-                              value={activeReceiptAmount}
-                              onChange={(e) => setActiveReceiptAmount(e.target.value === "" ? "" : Number(e.target.value))}
-                              className="adex-input h-10 text-xs font-mono rounded-lg border-neutral-200"
+                              value={uberPay}
+                              onChange={(e) => setUberPay(e.target.value === "" ? "" : Number(e.target.value))}
+                              className="adex-input h-14 text-base font-mono rounded-2xl border-neutral-200"
+                            />
+                          </div>
+                          <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                            <label className="adex-label text-[10px] font-bold">Offline Trips Cash (₦)</label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={offlinePay}
+                              onChange={(e) => setOfflinePay(e.target.value === "" ? "" : Number(e.target.value))}
+                              className="adex-input h-14 text-base font-mono rounded-2xl border-neutral-200"
                             />
                           </div>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={handleAddReceipt}
-                          className="w-full adex-btn-primary py-2.5 text-xs rounded-lg min-h-[40px]"
-                        >
-                          Add Receipt to List
-                        </button>
                       </div>
+                    </section>
 
-                      {/* Receipts List */}
-                      {receiptsList.length > 0 && (
-                        <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
-                          <span className="text-[9px] font-bold text-neutral-450 uppercase block font-mono">Logged Receipts ({receiptsList.length})</span>
-                          {receiptsList.map((r) => (
-                            <div key={r.id} className="flex justify-between items-center p-2 bg-neutral-50 border border-neutral-100 rounded-lg text-xs font-mono">
-                              <div className="flex items-center gap-2">
-                                {r.photoUrl && (
-                                  r.photoUrl.toLowerCase().endsWith(".pdf") || r.photoUrl.includes("application/pdf") ? (
-                                    <div className="w-6 h-6 rounded bg-white border border-neutral-200 flex items-center justify-center text-red-500 cursor-pointer" onClick={() => window.open(r.photoUrl)}>
-                                      <FileText className="w-3.5 h-3.5" />
-                                    </div>
-                                  ) : (
-                                    <img src={r.photoUrl} className="w-6 h-6 rounded border border-neutral-200 cursor-pointer" onClick={() => window.open(r.photoUrl)} />
-                                  )
-                                )}
-                                <span>{r.category}: <b>{formatNaira(r.amount)}</b></span>
+                    <section className="w-full shrink-0 h-full">
+                      <div className="adex-mobile-card rounded-[30px] p-5 h-full flex flex-col overflow-hidden">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em] font-mono">
+                            {wizardStepMeta[1].eyebrow}
+                          </span>
+                          <h4 className="text-xl font-extrabold text-neutral-950 tracking-tight">
+                            Expense ledger
+                          </h4>
+                          <p className="text-sm text-neutral-500">
+                            Keep both expense fields visible and large enough for fast capture on the road.
+                          </p>
+                        </div>
+                        <div className="mt-5 flex-1 overflow-y-auto pr-1 space-y-4">
+                          <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                            <label className="adex-label text-[10px] font-bold">Petrol / Fuel Cost (₦)</label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={fuel}
+                              onChange={(e) => setFuel(e.target.value === "" ? "" : Number(e.target.value))}
+                              className="adex-input h-14 text-base font-mono rounded-2xl border-neutral-200"
+                            />
+                          </div>
+                          <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                            <label className="adex-label text-[10px] font-bold">Other / Misc Expenses (₦)</label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={otherExpenses}
+                              onChange={(e) => setOtherExpenses(e.target.value === "" ? "" : Number(e.target.value))}
+                              className="adex-input h-14 text-base font-mono rounded-2xl border-neutral-200"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="w-full shrink-0 h-full">
+                      <div className="adex-mobile-card rounded-[30px] p-5 h-full flex flex-col overflow-hidden">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em] font-mono">
+                            {wizardStepMeta[2].eyebrow}
+                          </span>
+                          <h4 className="text-xl font-extrabold text-neutral-950 tracking-tight">
+                            Cash position
+                          </h4>
+                          <p className="text-sm text-neutral-500">
+                            Confirm the actual cash flow so the pocket balance remains trustworthy.
+                          </p>
+                        </div>
+                        <div className="mt-5 flex-1 overflow-y-auto pr-1 space-y-4">
+                          <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                            <label className="adex-label text-[10px] font-bold">Total Cash Collected (₦)</label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={cashCollected}
+                              onChange={(e) => setCashCollected(e.target.value === "" ? "" : Number(e.target.value))}
+                              className="adex-input h-14 text-base font-mono rounded-2xl border-neutral-200"
+                            />
+                          </div>
+                          <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                            <label className="adex-label text-[10px] font-bold">Bank Deposit Made (₦)</label>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={cashDeposit}
+                              onChange={(e) => setCashDeposit(e.target.value === "" ? "" : Number(e.target.value))}
+                              className="adex-input h-14 text-base font-mono rounded-2xl border-neutral-200"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="w-full shrink-0 h-full">
+                      <div className="adex-mobile-card rounded-[30px] p-5 h-full flex flex-col overflow-hidden">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em] font-mono">
+                            {wizardStepMeta[3].eyebrow}
+                          </span>
+                          <h4 className="text-xl font-extrabold text-neutral-950 tracking-tight">
+                            Receipt capture
+                          </h4>
+                          <p className="text-sm text-neutral-500">
+                            Use the full panel to photograph receipts cleanly and attach the amount immediately.
+                          </p>
+                        </div>
+
+                        <div className="mt-5 flex-1 overflow-y-auto pr-1 space-y-4">
+                          {!activeReceiptPhoto ? (
+                            <button
+                              type="button"
+                              onClick={() => cameraInputRef.current?.click()}
+                              className="w-full rounded-[28px] border border-dashed border-neutral-300 p-6 bg-neutral-50 text-center space-y-3 cursor-pointer min-h-[220px] flex flex-col items-center justify-center"
+                            >
+                              <div className="w-14 h-14 rounded-full border border-neutral-200 bg-white flex items-center justify-center text-neutral-500">
+                                <Camera className="w-6 h-6" />
                               </div>
-                              <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-505 cursor-pointer">
-                                <X className="w-4 h-4" />
-                              </button>
+                              <div>
+                                <div className="text-sm font-bold text-neutral-900">Tap to capture receipt</div>
+                                <div className="text-[11px] text-neutral-500 mt-1">Large camera target for quick mobile capture.</div>
+                              </div>
+                            </button>
+                          ) : (
+                            <div className="relative rounded-[28px] overflow-hidden border border-neutral-200 bg-white aspect-video max-h-[260px] flex items-center justify-center">
+                              {activeReceiptPhoto.toLowerCase().endsWith(".pdf") || activeReceiptPhoto.includes("application/pdf") ? (
+                                <div className="flex flex-col items-center justify-center text-neutral-600 space-y-2">
+                                  <FileText className="w-10 h-10 text-red-500" />
+                                  <span className="text-xs font-semibold">PDF document uploaded</span>
+                                </div>
+                              ) : (
+                                <img src={activeReceiptPhoto} className="w-full h-full object-cover" alt="Receipt preview" />
+                              )}
+                              <div className="absolute bottom-3 right-3 flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => cameraInputRef.current?.click()}
+                                  className="bg-white hover:bg-neutral-50 text-neutral-800 p-2 rounded-2xl shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer"
+                                  title="Replace Photo"
+                                >
+                                  <Camera className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveReceiptPhoto(null)}
+                                  className="bg-white hover:bg-red-50 text-red-600 p-2 rounded-2xl shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer"
+                                  title="Remove Photo"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                          )}
 
-                  {/* STEP 5: REVIEW STATEMENT SUMMARY */}
-                  {currentStep === 5 && (
-                    <div className="space-y-4 step-transition">
-                      <div>
-                        <h3 className="text-base font-bold text-neutral-950">Review summary</h3>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">Please verify all calculations prior to submission.</p>
-                      </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                              <label className="adex-label text-[10px] font-bold">Category</label>
+                              <select
+                                value={activeReceiptCategory}
+                                onChange={(e) => setActiveReceiptCategory(e.target.value)}
+                                className="adex-input h-12 text-sm rounded-2xl border-neutral-200"
+                              >
+                                <option value="Fuel">Fuel</option>
+                                <option value="Maintenance">Maintenance</option>
+                                <option value="Tolls">Tolls</option>
+                                <option value="Misc">Misc</option>
+                              </select>
+                            </div>
+                            <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                              <label className="adex-label text-[10px] font-bold">Amount (₦)</label>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                placeholder="0"
+                                value={activeReceiptAmount}
+                                onChange={(e) => setActiveReceiptAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                                className="adex-input h-12 text-sm font-mono rounded-2xl border-neutral-200"
+                              />
+                            </div>
+                          </div>
 
-                      <div className="bg-neutral-950 text-neutral-200 p-4 rounded-xl space-y-2 text-xs font-mono border border-neutral-800">
-                        <div className="flex justify-between">
-                          <span>Total Income:</span>
-                          <span>{formatNaira(previewIncome)}</span>
-                        </div>
-                        <div className="flex justify-between text-neutral-400">
-                          <span>Expenses (Total):</span>
-                          <span>-{formatNaira(previewExpenses)}</span>
-                        </div>
-                        <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5">
-                          <span>Net Earnings:</span>
-                          <span className={previewEarnings >= 0 ? "text-green-400" : "text-red-400"}>{formatNaira(previewEarnings)}</span>
-                        </div>
-                        <div className="flex justify-between text-neutral-400">
-                          <span>Cash Collected:</span>
-                          <span>{formatNaira(previewCollected)}</span>
-                        </div>
-                        <div className="flex justify-between text-neutral-400">
-                          <span>Bank Deposit dropped:</span>
-                          <span>-{formatNaira(previewDeposit)}</span>
-                        </div>
-                        <div className="flex justify-between text-neutral-400">
-                          <span>Brought Forward:</span>
-                          <span>+{formatNaira(cashBefore)}</span>
-                        </div>
-                        <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-1.5 text-sm">
-                          <span>Closing Cash Pocket:</span>
-                          <span>{formatNaira(previewCashInHand)}</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                          <button
+                            type="button"
+                            onClick={handleAddReceipt}
+                            className="w-full adex-btn-primary min-h-[52px] rounded-2xl text-sm"
+                          >
+                            Add receipt to log
+                          </button>
 
-                  {/* STEP 6: COMMENTS & FINALIZE SUBMISSION */}
-                  {currentStep === 6 && (
-                    <div className="space-y-4 step-transition">
-                      <div>
-                        <h3 className="text-base font-bold text-neutral-950">Add notes & submit</h3>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">Optional notes regarding mechanical health, route delays, etc.</p>
+                          <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                            <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.18em] block font-mono">
+                              Logged Receipts ({receiptsList.length})
+                            </span>
+                            {receiptsList.length === 0 ? (
+                              <div className="rounded-[22px] border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-500">
+                                No receipts added yet.
+                              </div>
+                            ) : (
+                              receiptsList.map((r) => (
+                                <div key={r.id} className="flex justify-between items-center p-3 bg-neutral-50 border border-neutral-200 rounded-[22px] text-sm font-mono">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    {r.photoUrl && (
+                                      r.photoUrl.toLowerCase().endsWith(".pdf") || r.photoUrl.includes("application/pdf") ? (
+                                        <div className="w-8 h-8 rounded-xl bg-white border border-neutral-200 flex items-center justify-center text-red-500 cursor-pointer" onClick={() => window.open(r.photoUrl)}>
+                                          <FileText className="w-4 h-4" />
+                                        </div>
+                                      ) : (
+                                        <img src={r.photoUrl} className="w-8 h-8 rounded-xl border border-neutral-200 cursor-pointer object-cover" onClick={() => window.open(r.photoUrl)} />
+                                      )
+                                    )}
+                                    <span className="truncate">
+                                      {r.category}: <b>{formatNaira(r.amount)}</b>
+                                    </span>
+                                  </div>
+                                  <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-500 cursor-pointer">
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <label className="adex-label text-[10px] font-bold">Operator Notes</label>
-                        <textarea
-                          rows={3}
-                          placeholder="Write down any notes for fleet coordinators..."
-                          value={opNotes}
-                          onChange={(e) => setOpNotes(e.target.value)}
-                          className="adex-input text-xs border-neutral-200 rounded-lg p-2.5"
-                        />
+                    </section>
+
+                    <section className="w-full shrink-0 h-full">
+                      <div className="adex-mobile-card rounded-[30px] p-5 h-full flex flex-col overflow-hidden">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em] font-mono">
+                            {wizardStepMeta[4].eyebrow}
+                          </span>
+                          <h4 className="text-xl font-extrabold text-neutral-950 tracking-tight">
+                            Statement review
+                          </h4>
+                          <p className="text-sm text-neutral-500">
+                            Review one compact summary before committing the full report.
+                          </p>
+                        </div>
+
+                        <div className="mt-5 flex-1 overflow-y-auto pr-1">
+                          <div className="rounded-[28px] bg-neutral-950 text-neutral-200 p-5 space-y-3 text-sm font-mono border border-neutral-800">
+                            <div className="flex justify-between">
+                              <span>Total Income</span>
+                              <span>{formatNaira(previewIncome)}</span>
+                            </div>
+                            <div className="flex justify-between text-neutral-400">
+                              <span>Expenses</span>
+                              <span>-{formatNaira(previewExpenses)}</span>
+                            </div>
+                            <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-3">
+                              <span>Net Earnings</span>
+                              <span className={previewEarnings >= 0 ? "text-green-400" : "text-red-400"}>
+                                {formatNaira(previewEarnings)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-neutral-400">
+                              <span>Cash Collected</span>
+                              <span>{formatNaira(previewCollected)}</span>
+                            </div>
+                            <div className="flex justify-between text-neutral-400">
+                              <span>Bank Deposit</span>
+                              <span>-{formatNaira(previewDeposit)}</span>
+                            </div>
+                            <div className="flex justify-between text-neutral-400">
+                              <span>Brought Forward</span>
+                              <span>+{formatNaira(cashBefore)}</span>
+                            </div>
+                            <div className="flex justify-between font-bold text-white border-t border-neutral-800 pt-3 text-base">
+                              <span>Closing Cash Pocket</span>
+                              <span>{formatNaira(previewCashInHand)}</span>
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    </section>
+
+                    <section className="w-full shrink-0 h-full">
+                      <div className="adex-mobile-card rounded-[30px] p-5 h-full flex flex-col overflow-hidden">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em] font-mono">
+                            {wizardStepMeta[5].eyebrow}
+                          </span>
+                          <h4 className="text-xl font-extrabold text-neutral-950 tracking-tight">
+                            Final notes and dispatch
+                          </h4>
+                          <p className="text-sm text-neutral-500">
+                            Add operational context that fleet coordinators may need during review.
+                          </p>
+                        </div>
+
+                        <div className="mt-5 flex-1 overflow-y-auto pr-1">
+                          <div className="rounded-[24px] border border-neutral-200 p-4 space-y-3">
+                            <label className="adex-label text-[10px] font-bold">Operator Notes</label>
+                            <textarea
+                              rows={8}
+                              placeholder="Write down any route delays, vehicle issues, or shift notes..."
+                              value={opNotes}
+                              onChange={(e) => setOpNotes(e.target.value)}
+                              className="adex-input text-sm border-neutral-200 rounded-2xl p-3 min-h-[220px]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                  </div>
                 </div>
               </div>
+              )}
 
-              {/* Sticky Next / Back navigation buttons */}
-              <div className="adex-sticky-footer border-t border-neutral-150 bg-white/95 backdrop-blur-xs flex gap-2">
+              {!submittedSuccessOperation && (
+              <div className="mt-auto px-4 py-3 border-t border-neutral-200 bg-white flex gap-2">
                 {currentStep > 1 && (
                   <button
                     type="button"
-                    onClick={() => setCurrentStep(prev => prev - 1)}
-                    className="flex-1 adex-btn-secondary py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] rounded-lg animate-fade-in"
+                    onClick={() => goToWizardStep(currentStep - 1)}
+                    className="flex-1 adex-btn-secondary py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] rounded-2xl animate-fade-in"
                   >
-                    <ChevronLeft className="w-4 h-4" /> Back
+                    <ChevronLeft className="w-4 h-4" />
+                    Back
                   </button>
                 )}
-                {currentStep < 6 ? (
+                {currentStep < totalWizardSteps ? (
                   <button
                     type="button"
-                    onClick={() => setCurrentStep(prev => prev + 1)}
-                    className="flex-1 adex-btn-primary py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] rounded-lg animate-fade-in"
+                    onClick={() => goToWizardStep(currentStep + 1)}
+                    className="flex-1 adex-btn-primary py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] rounded-2xl animate-fade-in"
                   >
-                    Continue <ChevronRight className="w-4 h-4" />
+                    Continue
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => handleSaveOperation("Submitted")}
                     disabled={isSubmittingForm}
-                    className="flex-1 bg-black text-white hover:bg-neutral-900 rounded-lg font-semibold py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] cursor-pointer"
+                    className="flex-1 bg-black text-white hover:bg-neutral-900 rounded-2xl font-semibold py-3 text-xs flex items-center justify-center gap-1 min-h-[48px] cursor-pointer"
                   >
-                    {isSubmittingForm ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Submit Operations
+                    {isSubmittingForm ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                    Submit Operations
                   </button>
                 )}
               </div>
+              )}
             </div>
           )}
 
@@ -2994,16 +3572,16 @@ export default function App() {
                   <span className="font-bold text-neutral-900">{formatNaira(cashBefore)}</span>
                 </div>
                 <div className="flex justify-between items-center py-1.5 border-b border-neutral-50">
-                  <span className="text-neutral-500 font-sans">Trips Offline Cash collected:</span>
-                  <span className="font-bold text-neutral-900">{formatNaira(todayStats.totalIncome)}</span>
+                  <span className="text-neutral-500 font-sans">Latest Submitted Earnings:</span>
+                  <span className="font-bold text-neutral-900">{formatNaira(driverEarnings?.todaySubmittedEarnings || latestDriverSubmission?.earnings || 0)}</span>
                 </div>
                 <div className="flex justify-between items-center py-1.5 border-b border-neutral-50 text-red-600">
-                  <span className="font-sans">Minus Bank Deposits dropped:</span>
-                  <span className="font-bold">-{formatNaira(todayStats.totalExpenses)}</span>
+                  <span className="font-sans">Approved Weekly Base:</span>
+                  <span className="font-bold">{formatNaira(driverEarnings?.weeklyBonusEligibleBase || 0)}</span>
                 </div>
                 <div className="flex justify-between items-center py-2 border-t border-neutral-150 text-sm font-bold text-black pt-2">
                   <span className="font-sans">Closing Cash Pocket Balance:</span>
-                  <span>{formatNaira(todayStats.totalCashInHand)}</span>
+                  <span>{formatNaira(operations[0]?.cash?.cashInHand || 0)}</span>
                 </div>
               </div>
 
@@ -3033,6 +3611,113 @@ export default function App() {
             </div>
           )}
 
+          {/* MOBILE TAB: TRACKING */}
+          {mobileTab === "tracking" && isAdmin && (
+            <div className="space-y-4 animate-fade-in pb-8">
+              <div>
+                <h3 className="text-lg font-bold text-neutral-900">Trip Map Dashboard</h3>
+                <p className="text-neutral-500 text-xs mt-0.5">Live fleet view and historical trip playback on Google Maps.</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  onClick={() => setTrackingViewMode("live")}
+                  className={`rounded-[20px] border py-3 text-xs font-bold ${trackingViewMode === "live" ? "bg-black text-white border-black" : "border-neutral-200 text-neutral-700"}`}
+                >
+                  Live View
+                </button>
+                <button
+                  onClick={() => setTrackingViewMode("history")}
+                  className={`rounded-[20px] border py-3 text-xs font-bold ${trackingViewMode === "history" ? "bg-black text-white border-black" : "border-neutral-200 text-neutral-700"}`}
+                >
+                  History View
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <select value={trackingDriverFilter} onChange={(e) => setTrackingDriverFilter(e.target.value)} className="adex-input text-xs">
+                  <option value="">All Drivers</option>
+                  {availDrivers.map((driver) => (
+                    <option key={driver._id} value={driver._id}>{driver.fullName} ({driver.driverCode})</option>
+                  ))}
+                </select>
+              </div>
+
+              <GoogleTripMap
+                apiKey={trackingMapApiKey}
+                vehicles={filteredTrackingVehicles}
+                selectedVehicle={selectedLiveVehicle}
+                selectedTrip={selectedDashboardTrip}
+                playbackIndex={trackingViewMode === "history" && isReplaying ? replayIndex : undefined}
+                onMarkerClick={(vehicle) => {
+                  setSelectedLiveVehicle(vehicle);
+                  setTrackingViewMode("live");
+                }}
+              />
+
+              <div className="adex-mobile-card p-4 rounded-[24px] space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-neutral-400 font-mono">
+                    {trackingViewMode === "live" ? `Live vehicles (${filteredTrackingVehicles.length})` : `Trips (${filteredHistoryTrips.length})`}
+                  </div>
+                  {trackingViewMode === "history" && selectedDashboardTrip && selectedDashboardTrip.routePoints.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (!isReplaying) setReplayIndex(0);
+                        setIsReplaying((prev) => !prev);
+                      }}
+                      className="text-xs font-bold border border-neutral-200 rounded-full px-3 py-1.5"
+                    >
+                      {isReplaying ? "Pause" : "Replay"}
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {trackingViewMode === "live"
+                    ? filteredTrackingVehicles.map((vehicle) => (
+                        <button
+                          key={vehicle.driverId}
+                          onClick={() => setSelectedLiveVehicle(vehicle)}
+                          className={`w-full border rounded-[18px] p-3 text-left ${selectedLiveVehicle?.driverId === vehicle.driverId ? "border-black bg-black text-white" : "border-neutral-200 bg-white text-neutral-900"}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <div className="font-bold">{vehicle.driverName}</div>
+                              <div className="text-[10px] font-mono opacity-75">{vehicle.vehicleNumber}</div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-[10px] uppercase tracking-wider opacity-70">{vehicle.movementStatus}</div>
+                              <div className="font-mono font-bold">{Number(vehicle.speed || 0).toFixed(0)} km/h</div>
+                            </div>
+                          </div>
+                        </button>
+                      ))
+                    : filteredHistoryTrips.map((trip) => (
+                        <button
+                          key={trip._id}
+                          onClick={() => {
+                            setSelectedDashboardTrip(trip);
+                            setReplayIndex(trip.routePoints.length ? trip.routePoints.length - 1 : 0);
+                          }}
+                          className={`w-full border rounded-[18px] p-3 text-left ${selectedDashboardTrip?._id === trip._id ? "border-black bg-black text-white" : "border-neutral-200 bg-white text-neutral-900"}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <div className="font-bold">{trip.driverName}</div>
+                              <div className="text-[10px] font-mono opacity-75">{trip.vehicleNumber}</div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-[10px] uppercase tracking-wider opacity-70">{trip.status}</div>
+                              <div className="font-mono font-bold">{trip.totalDistance.toFixed(1)} km</div>
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* MOBILE TAB: PROFILE */}
           {mobileTab === "profile" && (
             <div className="pb-28">
@@ -3044,13 +3729,7 @@ export default function App() {
 
         {/* Rebranded PWA Bottom Navigation Bar */}
         <nav className="adex-bottom-nav">
-          {[
-            { id: "home", label: "Home", icon: LayoutDashboard },
-            { id: "dailyops", label: "Operations", icon: ReceiptText },
-            { id: "wallet", label: "Wallet", icon: Wallet },
-            { id: "history", label: "History", icon: History },
-            { id: "profile", label: "Profile", icon: User }
-          ].map((nav) => {
+          {mobileNavItems.map((nav) => {
             const IconComponent = nav.icon;
             const isActive = mobileTab === nav.id;
             return (
@@ -3058,10 +3737,15 @@ export default function App() {
                 key={nav.id}
                 onClick={() => {
                   setMobileTab(nav.id as any);
-                  if (nav.id === "home") loadDashboardStats();
+                  if (nav.id === "home") loadRoleDashboard();
                   else if (nav.id === "history") loadOperations();
                   else if (nav.id === "dailyops") resetWizardForm();
-                  else if (nav.id === "wallet") loadDashboardStats();
+                  else if (nav.id === "wallet") loadDriverEarnings();
+                  else if (nav.id === "tracking") {
+                    fetchLiveVehicles();
+                    fetchTripDashboard();
+                    loadTrackingMapConfig();
+                  }
                 }}
                 className={`adex-nav-item ${isActive ? "adex-nav-item-active" : ""}`}
               >
@@ -3218,7 +3902,7 @@ export default function App() {
   // DESKTOP WIDE SCREEN EXPERIENCE
   // -------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-neutral-50 flex flex-col md:flex-row font-sans">
+    <div className="adex-app-shell adex-desktop-shell min-h-screen flex flex-col md:flex-row font-sans">
       
       {/* compact warnings & offline indicators */}
       {!isOnline && (
@@ -3229,91 +3913,110 @@ export default function App() {
       )}
 
       {/* SIDEBAR NAVIGATION FOR DESKTOP */}
-      <aside className="hidden md:flex md:w-64 bg-white border-r border-neutral-200 flex-col flex-shrink-0">
-        <div className="p-6 border-b border-neutral-150 flex items-center gap-3">
-          <img src="/adexng_logo.png" className="w-8 h-8 rounded" alt="ADEXNG Logo" />
-          <div>
-            <h1 className="text-base font-bold tracking-tight text-neutral-950 uppercase font-mono leading-none">ADEXNG</h1>
-            <span className="text-[9px] font-bold text-neutral-500 uppercase tracking-widest block mt-1">FLEET COMMAND</span>
+      <aside className={`adex-desktop-sidebar hidden md:flex flex-col flex-shrink-0 transition-all duration-300 ${desktopSidebarCollapsed ? "md:w-24" : "md:w-72"}`}>
+        <div className="p-5 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-3">
+          <div className={`flex items-center min-w-0 ${desktopSidebarCollapsed ? "justify-center" : "gap-3"}`}>
+            <img src="/adexng_logo.png" className="w-8 h-8 rounded" alt="ADEXNG Logo" />
+            {!desktopSidebarCollapsed && (
+              <div className="min-w-0">
+                <h1 className="text-base font-bold tracking-tight text-neutral-950 uppercase font-mono leading-none">ADEXNG</h1>
+                <span className="text-[9px] font-bold text-neutral-500 uppercase tracking-widest block mt-1">FLEET COMMAND</span>
+              </div>
+            )}
           </div>
+          <button
+            onClick={() => setDesktopSidebarCollapsed((prev) => !prev)}
+            aria-label={desktopSidebarCollapsed ? "Expand app sidebar" : "Collapse app sidebar"}
+            title={desktopSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="w-10 h-10 shrink-0 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex items-center justify-center text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-900 cursor-pointer transition-colors"
+          >
+            {desktopSidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
         </div>
 
         {/* Navigation Tabs List */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        <nav className={`flex-1 py-4 space-y-1 overflow-y-auto ${desktopSidebarCollapsed ? "px-2" : "px-3"}`}>
           <button
-            onClick={() => { setActiveTab("dashboard"); loadDashboardStats(); }}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-              activeTab === "dashboard" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            onClick={() => { setActiveTab("dashboard"); loadRoleDashboard(); }}
+            title="Dashboard"
+            className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "dashboard" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
             }`}
           >
             <LayoutDashboard className="w-4 h-4" />
-            Dashboard
+            {!desktopSidebarCollapsed && "Dashboard"}
           </button>
 
           {isAdmin && (
             <button
               onClick={() => { setActiveTab("drivers"); loadDrivers(); }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-                activeTab === "drivers" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+              title="Drivers"
+              className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+                activeTab === "drivers" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
               }`}
             >
               <Users className="w-4 h-4" />
-              Drivers
+              {!desktopSidebarCollapsed && "Drivers"}
             </button>
           )}
 
           {isAdmin && (
             <button
               onClick={() => { setActiveTab("vehicles"); loadVehicles(); }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-                activeTab === "vehicles" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+              title="Vehicles"
+              className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+                activeTab === "vehicles" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
               }`}
             >
               <Car className="w-4 h-4" />
-              Vehicles
+              {!desktopSidebarCollapsed && "Vehicles"}
             </button>
           )}
 
           <button
             onClick={() => { setActiveTab("trips"); fetchTripList(); }}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-              activeTab === "trips" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            title="Trips"
+            className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "trips" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
             }`}
           >
             <Navigation className="w-4 h-4" />
-            Trips
+            {!desktopSidebarCollapsed && "Trips"}
           </button>
 
           <button
             onClick={() => { setActiveTab("operations"); loadOperations(); }}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-              activeTab === "operations" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            title="Daily Operations"
+            className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "operations" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
             }`}
           >
             <ReceiptText className="w-4 h-4" />
-            Daily Operations
+            {!desktopSidebarCollapsed && "Daily Operations"}
           </button>
 
           {isAdmin && (
             <button
-              onClick={() => { setActiveTab("tracking"); fetchLiveVehicles(); }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-                activeTab === "tracking" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+              onClick={() => { setActiveTab("tracking"); fetchLiveVehicles(); fetchTripDashboard(); loadTrackingMapConfig(); }}
+              title="Location Tracking"
+              className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+                activeTab === "tracking" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
               }`}
             >
               <Map className="w-4 h-4" />
-              Location Tracking
+              {!desktopSidebarCollapsed && "Location Tracking"}
             </button>
           )}
 
           <button
             onClick={() => { setActiveTab("reports"); loadReports(); }}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-              activeTab === "reports" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            title="Reports"
+            className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "reports" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
             }`}
           >
             <FileText className="w-4 h-4" />
-            Reports
+            {!desktopSidebarCollapsed && "Reports"}
           </button>
 
 
@@ -3321,43 +4024,50 @@ export default function App() {
 
           <button
             onClick={() => { setActiveTab("profile"); }}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-              activeTab === "profile" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
+            title="Profile"
+            className={`w-full flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-3"} px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
+              activeTab === "profile" ? "bg-black text-white shadow-sm" : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-900 hover:text-black dark:hover:text-white"
             }`}
           >
             <User className="w-4 h-4" />
-            Profile
+            {!desktopSidebarCollapsed && "Profile"}
           </button>
         </nav>
 
         {/* Sidebar Footer User Details */}
-        <div className="p-4 border-t border-neutral-150 bg-neutral-50 flex flex-col gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className={`p-4 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 flex flex-col gap-3 ${desktopSidebarCollapsed ? "items-center" : ""}`}>
+          <div className={`flex items-center ${desktopSidebarCollapsed ? "justify-center" : "gap-2.5"} w-full`}>
             <div className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center font-bold text-xs uppercase shadow-sm">
               {auth.user?.name.slice(0, 2)}
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-neutral-900 truncate leading-none mb-0.5">{auth.user?.name}</p>
-              <span className="text-[9px] text-neutral-500 font-mono tracking-wide uppercase">{auth.user?.role}</span>
-            </div>
+            {!desktopSidebarCollapsed && (
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate leading-none mb-0.5">{auth.user?.name}</p>
+                <span className="text-[9px] text-neutral-500 dark:text-neutral-400 font-mono tracking-wide uppercase">{auth.user?.role}</span>
+              </div>
+            )}
           </div>
           <button
             onClick={handleLogout}
-            className="w-full text-left py-1.5 px-2.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            title="Sign Out"
+            className={`text-left py-1.5 px-2.5 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${desktopSidebarCollapsed ? "w-10 h-10 px-0" : "w-full"}`}
           >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
+            <LogOut className="w-3.5 h-3.5" />
+            {!desktopSidebarCollapsed && "Sign Out"}
           </button>
         </div>
       </aside>
 
       {/* MAIN WORKSPACE CONTENT CONTAINER */}
-      <main className="flex-1 p-6 md:p-10 overflow-x-hidden">
+      <main className="flex-1 p-5 md:p-8 xl:p-10 overflow-x-hidden">
         {/* TAB 1: DASHBOARD VIEW */}
         {activeTab === "dashboard" && (
           <div className="space-y-6 animate-fade-in">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Operations Control Center</h2>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">
+                  {isAdmin ? "Operations Command Dashboard" : "Earnings Command Dashboard"}
+                </h2>
                 <p className="text-neutral-500 text-xs mt-0.5">{getReadableTodayString()}</p>
               </div>
               <div className="flex items-center gap-2 bg-white border border-neutral-200 rounded-lg p-1.5">
@@ -3367,113 +4077,259 @@ export default function App() {
                   value={summaryDate}
                   onChange={(e) => {
                     setSummaryDate(e.target.value);
-                    loadDashboardStats(e.target.value);
+                    loadRoleDashboard(e.target.value);
                   }}
                   className="bg-transparent text-xs text-neutral-800 font-semibold focus:outline-none cursor-pointer pr-1"
                 />
               </div>
             </div>
-
-            {/* 8 Cards Grid */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { title: "Today's Earnings", value: formatNaira(todayStats.totalIncome - todayStats.totalExpenses), type: "currency", isGreen: true },
-                { title: "Today's Expenses", value: formatNaira(todayStats.totalExpenses), type: "currency", isRed: true },
-                { title: "Cash in Pocket", value: formatNaira(todayStats.totalCashInHand), type: "currency", isNeutral: true },
-                { title: "Active Drivers", value: todayStats.totalDrivers, isNumber: true },
-                { title: "Active Trips", value: tripList.filter(t => t.status === "Active").length, isNumber: true },
-                { title: "Vehicles Online", value: liveVehicles.length || todayStats.totalDrivers, isNumber: true },
-                { title: "Pending Submissions", value: todayStats.pendingCount, isNumber: true, isAmber: todayStats.pendingCount > 0 },
-                { title: "Compliance Rate", value: `${todayStats.compliancePercentage}%`, isNumber: true, isCircular: true }
-              ].map((card, idx) => (
-                <div key={idx} className="bg-white border border-neutral-200 rounded-lg p-4 shadow-xs relative overflow-hidden flex flex-col justify-between h-28">
-                  <div>
-                    <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">{card.title}</span>
-                    <div className="text-xl md:text-2xl font-extrabold font-mono tracking-tight text-neutral-950 mt-1">{card.value}</div>
+            {isAdmin ? (
+              <>
+                <div className="rounded-[30px] bg-black text-white p-7">
+                  <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-6">
+                    <div className="max-w-2xl">
+                      <div className="text-[10px] uppercase tracking-[0.24em] font-bold text-neutral-400">Operations command</div>
+                      <div className="text-4xl font-black font-mono tracking-tight mt-3">{formatNaira(adminDashboard?.approvedEarnings.today || 0)}</div>
+                      <p className="text-sm text-neutral-300 mt-3 leading-relaxed">
+                        Official approved earnings cleared today across the fleet. This command surface keeps approvals, rankings, and live movement in one enterprise overview.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 min-w-full xl:min-w-[360px] xl:max-w-[420px]">
+                      <div className="rounded-[24px] border border-white/10 px-4 py-4">
+                        <div className="text-[10px] uppercase tracking-[0.22em] font-bold text-neutral-400">Pending approval</div>
+                        <div className="text-2xl font-black font-mono tracking-tight mt-3">{adminDashboard?.approval.pendingApprovalCount || 0}</div>
+                      </div>
+                      <div className="rounded-[24px] border border-white/10 px-4 py-4">
+                        <div className="text-[10px] uppercase tracking-[0.22em] font-bold text-neutral-400">Compliance</div>
+                        <div className="text-2xl font-black font-mono tracking-tight mt-3">{adminDashboard?.approval.compliancePercentage || 0}%</div>
+                      </div>
+                      <button
+                        onClick={() => { setActiveTab("tracking"); fetchTripDashboard(); loadTrackingMapConfig(); }}
+                        className="rounded-2xl bg-white text-black py-3 px-4 text-sm font-bold flex items-center justify-center gap-2"
+                      >
+                        <Map className="w-4 h-4" /> Open Trip Dashboard
+                      </button>
+                      <button
+                        onClick={() => setActiveTab("operations")}
+                        className="rounded-2xl border border-white/10 py-3 px-4 text-sm font-bold flex items-center justify-center gap-2"
+                      >
+                        <ReceiptText className="w-4 h-4" /> Review Operations
+                      </button>
+                    </div>
                   </div>
-                  <div className="h-6 w-full flex items-end">
-                    <svg className="w-full h-full" viewBox="0 0 100 20">
-                      {card.isGreen && <path d="M0 15 L15 12 L30 18 L45 8 L60 10 L75 4 L90 2 L100 0" fill="none" stroke="#16a34a" strokeWidth="1.5" />}
-                      {card.isRed && <path d="M0 2 L15 12 L30 5 L45 15 L60 12 L75 16 L90 14 L100 18" fill="none" stroke="#dc2626" strokeWidth="1.5" />}
-                      {card.isNeutral && <path d="M0 10 L20 8 L40 12 L60 9 L80 11 L100 10" fill="none" stroke="#737373" strokeWidth="1.5" />}
-                    </svg>
-                  </div>
-                  {card.isAmber && <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>}
                 </div>
-              ))}
-            </div>
 
-            {/* Quick Operations Table & Map Overview */}
-            <div className="grid lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-8 bg-white border border-neutral-200 rounded-lg p-5 space-y-4">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider flex items-center gap-1.5">
-                    <ReceiptText className="w-4 h-4" /> Recent Operations Log
-                  </h3>
-                  <button
-                    onClick={() => setActiveTab("operations")}
-                    className="text-xs font-semibold text-neutral-650 hover:text-black"
-                  >
-                    View All
-                  </button>
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+                  {[
+                    { title: "Approved Week", value: formatNaira(adminDashboard?.approvedEarnings.week || 0) },
+                    { title: "Approved Month", value: formatNaira(adminDashboard?.approvedEarnings.month || 0) },
+                    { title: "Vehicles Online", value: adminDashboard?.fleet.vehiclesOnline || 0 },
+                    { title: "Active Trips", value: adminDashboard?.fleet.activeTrips || 0 },
+                  ].map((card) => (
+                    <div key={card.title} className="bg-white border border-neutral-200 rounded-2xl p-5">
+                      <div className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">{card.title}</div>
+                      <div className="text-2xl font-black font-mono tracking-tight text-neutral-950 mt-3">{card.value}</div>
+                    </div>
+                  ))}
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-neutral-150 text-neutral-450 uppercase font-mono font-bold">
-                        <th className="py-2.5">Date</th>
-                        <th className="py-2.5">Driver</th>
-                        <th className="py-2.5">Earnings</th>
-                        <th className="py-2.5">Expenses</th>
-                        <th className="py-2.5">Cash in Hand</th>
-                        <th className="py-2.5 text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-neutral-100">
-                      {operations.slice(0, 5).map((op: any) => (
-                        <tr key={op._id} className="hover:bg-neutral-50">
-                          <td className="py-3 font-mono font-medium">{op.date}</td>
-                          <td className="py-3">
-                            <span className="font-semibold block text-neutral-900">{op.driverName || "Driver"}</span>
-                            <span className="text-[10px] text-neutral-400 uppercase font-mono">{op.driverCode || "N/A"}</span>
-                          </td>
-                          <td className="py-3 font-mono font-bold text-neutral-900">{formatNaira(op.income.totalIncome)}</td>
-                          <td className="py-3 font-mono text-neutral-500">{formatNaira(op.expenses.totalExpenses)}</td>
-                          <td className="py-3 font-mono font-bold text-neutral-800">{formatNaira(op.cash.cashInHand)}</td>
-                          <td className="py-3 text-right">{getStatusBadge(op.status)}</td>
-                        </tr>
+
+                <div className="grid xl:grid-cols-12 gap-6">
+                  <div className="xl:col-span-7 bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Top earners this month</h3>
+                        <p className="text-xs text-neutral-500 mt-1">Recognition is driven by approved earnings only.</p>
+                      </div>
+                      <Trophy className="w-4 h-4 text-neutral-400" />
+                    </div>
+                    <div className="space-y-3">
+                      {(adminDashboard?.topEarners || []).map((entry) => (
+                        <div key={entry.driverId} className="border border-neutral-200 rounded-2xl p-4 flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-bold uppercase tracking-widest text-neutral-400">Rank #{entry.rank}</div>
+                            <div className="text-lg font-bold text-neutral-950 mt-1">{entry.driverName}</div>
+                            <div className="text-[11px] text-neutral-500 font-mono mt-1">{entry.vehicleNumber}</div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-2xl font-black font-mono tracking-tight text-neutral-950">{formatNaira(entry.earnings)}</div>
+                            <div className="text-[10px] text-neutral-400 uppercase tracking-wider mt-1">Monthly approved</div>
+                          </div>
+                        </div>
                       ))}
-                      {operations.length === 0 && (
-                        <tr>
-                          <td colspan="6" className="py-8 text-center text-neutral-400">
-                            No operations recorded.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="lg:col-span-4 bg-white border border-neutral-200 rounded-lg p-5 flex flex-col justify-between space-y-4">
-                <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider">
-                  Operational compliance
-                </h3>
-                <div className="flex flex-col items-center justify-center py-4 space-y-2">
-                  <div className="relative w-24 h-24 flex items-center justify-center">
-                    <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                      <path className="text-neutral-100" strokeWidth="3" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-                      <path className="text-black" strokeWidth="3" strokeDasharray={`${todayStats.compliancePercentage}, 100`} strokeLinecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
-                    </svg>
-                    <span className="absolute text-lg font-mono font-extrabold text-neutral-950">{todayStats.compliancePercentage}%</span>
+                    </div>
                   </div>
-                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider font-mono">Submission Target Met</span>
+
+                  <div className="xl:col-span-5 space-y-6">
+                    <div className="bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Approval and fleet pulse</h3>
+                        <CircleDot className="w-4 h-4 text-neutral-400" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="rounded-2xl border border-neutral-200 p-4">
+                          <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Approved today</div>
+                          <div className="text-xl font-black font-mono text-neutral-950 mt-2">{adminDashboard?.approval.approvedTodayCount || 0}</div>
+                        </div>
+                        <div className="rounded-2xl border border-neutral-200 p-4">
+                          <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Submitted today</div>
+                          <div className="text-xl font-black font-mono text-neutral-950 mt-2">{adminDashboard?.approval.submittedTodayCount || 0}</div>
+                        </div>
+                        <div className="rounded-2xl border border-neutral-200 p-4">
+                          <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Completed trips</div>
+                          <div className="text-xl font-black font-mono text-neutral-950 mt-2">{adminDashboard?.fleet.completedTrips || 0}</div>
+                        </div>
+                        <div className="rounded-2xl border border-neutral-200 p-4">
+                          <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Paused trips</div>
+                          <div className="text-xl font-black font-mono text-neutral-950 mt-2">{adminDashboard?.fleet.pausedTrips || 0}</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Approval queue</h3>
+                        <ShieldCheck className="w-4 h-4 text-neutral-400" />
+                      </div>
+                      <div className="space-y-3">
+                        {operations
+                          .filter((op) => op.status === "Submitted" || op.status === "Reviewed")
+                          .slice(0, 4)
+                          .map((op: any) => (
+                            <button
+                              key={op._id}
+                              onClick={() => setReviewingOp(op)}
+                              className="w-full text-left rounded-[22px] border border-neutral-200 p-4 hover:bg-neutral-50 transition-colors"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div>
+                                  <div className="font-bold text-neutral-950">{op.driverName || "Driver"}</div>
+                                  <div className="text-[10px] text-neutral-500 font-mono mt-1">{formatLagosHumanDate(op.date)} • {op.vehicleNumber || "No vehicle"}</div>
+                                </div>
+                                {getStatusBadge(op.status)}
+                              </div>
+                              <div className="mt-3 flex items-center justify-between text-[11px] text-neutral-500">
+                                <span>Awaiting finance and ops review</span>
+                                <span className="font-black font-mono text-neutral-950">{formatNaira(op.earnings)}</span>
+                              </div>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Recent approved operations</h3>
+                        <CheckCircle2 className="w-4 h-4 text-neutral-400" />
+                      </div>
+                      <div className="space-y-3">
+                        {(adminDashboard?.recentApprovedOperations || []).map((op) => (
+                          <div key={op._id} className="rounded-[22px] border border-neutral-200 p-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <div className="font-bold text-neutral-950">{op.driverName}</div>
+                                <div className="text-[10px] text-neutral-500 font-mono mt-1">{formatLagosHumanDate(op.date)} • {op.vehicleNumber}</div>
+                              </div>
+                              <div className="text-right">
+                                <div className="font-black font-mono text-neutral-950">{formatNaira(op.earnings)}</div>
+                                <div className="text-[10px] text-neutral-400 uppercase tracking-wider mt-1">cash {formatNaira(op.cashInHand)}</div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <p className="text-[11px] text-neutral-500 leading-relaxed text-center">
-                  Required daily operation log submission targets for all fleet drivers in current single-tenant workspace.
-                </p>
-              </div>
-            </div>
+              </>
+            ) : (
+              <>
+                <div className="rounded-[30px] bg-black text-white p-7">
+                  <div className="flex items-start justify-between gap-6">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-[0.24em] font-bold text-neutral-400">{driverHeroLabel}</div>
+                      <div className="text-4xl font-black font-mono tracking-tight mt-3">{formatNaira(driverHeroValue)}</div>
+                      <p className="text-sm text-neutral-300 mt-3 max-w-xl leading-relaxed">
+                        {driverPendingApproval
+                          ? "You have submitted a report, but official weekly and monthly standings update only after approval."
+                          : "Your official totals, recognition, and weekly bonus base all track approved earnings."}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-3 min-w-[220px]">
+                      <button onClick={() => setActiveTab("operations")} className="rounded-2xl bg-white text-black py-3 px-4 text-sm font-bold flex items-center justify-center gap-2">
+                        <ReceiptText className="w-4 h-4" /> Submit Daily Operations
+                      </button>
+                      <button onClick={() => setActiveTab("trips")} className="rounded-2xl border border-white/10 py-3 px-4 text-sm font-bold flex items-center justify-center gap-2">
+                        <History className="w-4 h-4" /> Open Shift History
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="bg-white border border-neutral-200 rounded-2xl p-5">
+                    <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Week to date</div>
+                    <div className="text-2xl font-black font-mono text-neutral-950 mt-3">{formatNaira(driverEarnings?.weekToDateEarnings || 0)}</div>
+                  </div>
+                  <div className="bg-white border border-neutral-200 rounded-2xl p-5">
+                    <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Month to date</div>
+                    <div className="text-2xl font-black font-mono text-neutral-950 mt-3">{formatNaira(driverEarnings?.monthToDateEarnings || 0)}</div>
+                  </div>
+                  <div className="bg-white border border-neutral-200 rounded-2xl p-5">
+                    <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Current rank</div>
+                    <div className="text-2xl font-black font-mono text-neutral-950 mt-3">
+                      {driverEarnings?.monthlyRank.rank ? `#${driverEarnings.monthlyRank.rank}` : "--"}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-neutral-200 rounded-2xl p-5">
+                    <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">Best day this month</div>
+                    <div className="text-2xl font-black font-mono text-neutral-950 mt-3">{formatNaira(driverEarnings?.monthlyBestDay?.earnings || 0)}</div>
+                    <div className="text-[11px] text-neutral-500 mt-2">{driverEarnings?.monthlyBestDay ? formatLagosHumanDate(driverEarnings.monthlyBestDay.date) : "No approved day yet"}</div>
+                  </div>
+                </div>
+
+                <div className="grid xl:grid-cols-12 gap-6">
+                  <div className="xl:col-span-7 bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Weekly earnings progress</h3>
+                        <p className="text-xs text-neutral-500 mt-1">{driverEarnings?.weekStart} - {driverEarnings?.weekEnd}</p>
+                      </div>
+                      <div className="text-sm font-black font-mono text-neutral-950">{formatNaira(driverEarnings?.weekToDateEarnings || 0)}</div>
+                    </div>
+                    <div className="grid grid-cols-7 gap-3">
+                      {(driverEarnings?.weekProgress || []).map((point) => (
+                        <div key={point.date} className="space-y-3">
+                          <div className={`h-36 rounded-[24px] border px-3 py-4 flex flex-col justify-end ${point.isApproved ? "border-neutral-900" : "border-neutral-200 bg-neutral-50"}`}>
+                            <div className="text-lg font-black font-mono text-neutral-950 leading-none">{point.earnings > 0 ? `${Math.round(point.earnings / 1000)}k` : "--"}</div>
+                            <div className={`mt-4 h-3 rounded-full ${point.isApproved ? "bg-black" : "bg-neutral-200"}`}></div>
+                          </div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 text-center">{point.label}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="xl:col-span-5 bg-white border border-neutral-200 rounded-2xl p-6 space-y-4">
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Recent approved and submitted reports</h3>
+                    {operations.slice(0, 5).map((op: any) => (
+                      <div key={op._id} className="rounded-[22px] border border-neutral-200 p-4">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="text-[10px] uppercase tracking-widest text-neutral-400 font-bold">{formatLagosHumanDate(op.date)}</div>
+                            <div className="text-2xl font-black font-mono text-neutral-950 mt-2">{formatNaira(op.earnings)}</div>
+                          </div>
+                          {getStatusBadge(op.status)}
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-neutral-100 text-[11px]">
+                          <div><span className="block uppercase tracking-wider text-[9px] font-bold text-neutral-400">Expenses</span><span className="font-mono text-neutral-700">{formatNaira(op.expenses.totalExpenses)}</span></div>
+                          <div><span className="block uppercase tracking-wider text-[9px] font-bold text-neutral-400">Cash pocket</span><span className="font-mono font-bold text-neutral-900">{formatNaira(op.cash.cashInHand)}</span></div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -3955,43 +4811,179 @@ export default function App() {
         {/* TAB 6: LOCATION TRACKING VIEW */}
         {activeTab === "tracking" && isAdmin && (
           <div className="space-y-6 animate-fade-in">
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Fleet Telemetry Map</h2>
-              <p className="text-neutral-500 text-xs mt-0.5">Live tracking positions and trip route animation controls</p>
-            </div>
-            <div className="grid lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-8 bg-white border border-neutral-200 p-3 h-[500px]">
-                <LeafletMap locations={liveVehicles} selectedLocation={selectedLiveVehicle} routePoints={replayHistory} onMarkerClick={(v) => setSelectedLiveVehicle(v)} />
+            <div className="flex flex-col xl:flex-row justify-between xl:items-start gap-4">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Trip Map Dashboard</h2>
+                <p className="text-neutral-500 text-xs mt-0.5">Admin trip monitoring with a map-first layout, lighter controls, and driver-focused search.</p>
               </div>
-              <div className="lg:col-span-4 space-y-4">
-                <div className="bg-white border border-neutral-200 p-4 rounded-lg space-y-3">
-                  <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Live Vehicles ({liveVehicles.length})</h3>
-                  <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                    {liveVehicles.map((v) => (
-                      <button key={v.driverId} onClick={() => setSelectedLiveVehicle(v)} className={`w-full p-2.5 rounded-lg border text-left flex justify-between items-center transition-all ${selectedLiveVehicle?.driverId === v.driverId ? "bg-black border-black text-white" : "bg-neutral-50 border-neutral-200 text-neutral-850 hover:bg-neutral-100"}`}>
-                        <div><span className="font-semibold block text-xs">{v.driverName}</span><span className="text-[10px] font-mono opacity-80">{v.vehicleNumber}</span></div>
-                        <span className="text-[10px] font-mono font-bold text-green-500">{Number(v.speed || 0).toFixed(0)} km/h</span>
-                      </button>
-                    ))}
-                  </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  onClick={() => setTrackingViewMode("live")}
+                  className={`px-4 py-2 rounded-full text-xs font-bold border ${trackingViewMode === "live" ? "bg-black text-white border-black" : "border-neutral-200 text-neutral-700"}`}
+                >
+                  Live
+                </button>
+                <button
+                  onClick={() => setTrackingViewMode("history")}
+                  className={`px-4 py-2 rounded-full text-xs font-bold border ${trackingViewMode === "history" ? "bg-black text-white border-black" : "border-neutral-200 text-neutral-700"}`}
+                >
+                  History
+                </button>
+              </div>
+            </div>
+
+            <div className="relative rounded-[34px] border border-neutral-200 bg-white overflow-hidden min-h-[760px] shadow-[0_24px_80px_rgba(0,0,0,0.04)]">
+              <div className="absolute top-5 left-5 z-20 flex flex-wrap items-center gap-2">
+                <div className="rounded-full border border-neutral-200 bg-white/96 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 shadow-sm backdrop-blur-sm">
+                  {trackingViewMode === "live" ? `Live vehicles ${filteredTrackingVehicles.length}` : `Trip history ${filteredHistoryTrips.length}`}
                 </div>
-                <div className="bg-white border border-neutral-200 p-4 rounded-lg space-y-3">
-                  <h3 className="text-xs font-bold text-neutral-950 uppercase tracking-wider block font-mono">Route Replay</h3>
-                  <div className="space-y-3">
-                    <select value={replayDriverId} onChange={(e) => setReplayDriverId(e.target.value)} className="adex-input text-xs">
-                      <option value="">Choose Driver</option>
-                      {availDrivers.map(d => (
-                        <option key={d._id} value={d._id}>{d.fullName} ({d.driverCode})</option>
-                      ))}
-                    </select>
-                    <input type="date" value={replayDate} onChange={(e) => setReplayDate(e.target.value)} className="adex-input text-xs" />
-                    <div className="flex gap-2">
-                      <button onClick={() => fetchReplayHistory(replayDriverId, replayDate)} className="flex-1 adex-btn-secondary py-2 text-xs flex items-center justify-center gap-1"><History className="w-3.5 h-3.5" /> Load Trail</button>
-                      {replayHistory.length > 0 && (
-                        <button onClick={() => setIsReplaying(!isReplaying)} className="flex-1 adex-btn-primary py-2 text-xs flex items-center justify-center gap-1">{isReplaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />} {isReplaying ? "Pause" : "Replay"}</button>
-                      )}
-                    </div>
+                <div className="rounded-full border border-neutral-200 bg-white/96 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 shadow-sm backdrop-blur-sm">
+                  Distance {tripDashboardSummary.totalDistance.toFixed(1)} km
+                </div>
+                {!trackingMapConfigured && (
+                  <div className="rounded-full border border-neutral-200 bg-white/96 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 shadow-sm backdrop-blur-sm">
+                    Local fallback map active
                   </div>
+                )}
+              </div>
+
+              <div className="absolute top-5 right-5 z-20 flex items-center gap-2">
+                <select
+                  value={trackingDriverFilter}
+                  onChange={(e) => setTrackingDriverFilter(e.target.value)}
+                  className="adex-input h-11 min-w-[220px] bg-white/96 text-xs shadow-sm backdrop-blur-sm"
+                >
+                  <option value="">All Drivers</option>
+                  {availDrivers.map((driver) => (
+                    <option key={driver._id} value={driver._id}>{driver.fullName} ({driver.driverCode})</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => {
+                    fetchLiveVehicles();
+                    fetchTripDashboard();
+                  }}
+                  className="adex-btn-secondary h-11 px-4 text-xs flex items-center gap-1.5 shadow-sm"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                </button>
+              </div>
+
+              <div className="h-[760px]">
+                <GoogleTripMap
+                  apiKey={trackingMapApiKey}
+                  vehicles={filteredTrackingVehicles}
+                  selectedVehicle={selectedLiveVehicle}
+                  selectedTrip={selectedDashboardTrip}
+                  playbackIndex={trackingViewMode === "history" && isReplaying ? replayIndex : undefined}
+                  onMarkerClick={(vehicle) => {
+                    setSelectedLiveVehicle(vehicle);
+                    setTrackingViewMode("live");
+                  }}
+                />
+              </div>
+
+              <div className="absolute bottom-5 left-5 z-20 max-w-[280px] rounded-[26px] border border-neutral-200 bg-white/96 p-4 shadow-sm backdrop-blur-sm">
+                <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-400">
+                  {trackingViewMode === "live" ? "Fleet pulse" : "History selection"}
+                </div>
+                <div className="mt-2 text-xl font-black text-neutral-950">
+                  {trackingViewMode === "live"
+                    ? filteredTrackingVehicles.length
+                    : filteredHistoryTrips.length}
+                </div>
+                <div className="mt-1 text-sm text-neutral-500">
+                  {trackingViewMode === "live"
+                    ? trackingDriverFilter
+                      ? "Driver-specific live vehicle view"
+                      : "All live vehicle positions are rendered on the map"
+                    : trackingDriverFilter
+                    ? "Most recent trip for the selected driver is loaded on the map"
+                    : "Select a driver to focus on a trip route or inspect the latest route by default"}
+                </div>
+              </div>
+
+              <div className="absolute bottom-5 right-5 z-20 w-[340px] rounded-[30px] border border-neutral-200 bg-white/96 shadow-sm backdrop-blur-sm">
+                <div className="p-5 space-y-4">
+                  {trackingViewMode === "live" ? (
+                    <>
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Live vehicle detail</h3>
+                      {selectedLiveVehicle ? (
+                        <div className="space-y-4">
+                          <div>
+                            <div className="text-lg font-bold text-neutral-950">{selectedLiveVehicle.driverName}</div>
+                            <div className="text-[11px] text-neutral-500 font-mono mt-1">{selectedLiveVehicle.vehicleNumber} • {selectedLiveVehicle.vehicleModel}</div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="rounded-2xl border border-neutral-200 p-3">
+                              <div className="text-[10px] uppercase tracking-wider text-neutral-400 font-bold">Today</div>
+                              <div className="text-lg font-black font-mono text-neutral-950 mt-2">{formatNaira(selectedLiveVehicle.todayEarningsSum)}</div>
+                            </div>
+                            <div className="rounded-2xl border border-neutral-200 p-3">
+                              <div className="text-[10px] uppercase tracking-wider text-neutral-400 font-bold">Cash</div>
+                              <div className="text-lg font-black font-mono text-neutral-950 mt-2">{formatNaira(selectedLiveVehicle.todayCashInHand)}</div>
+                            </div>
+                          </div>
+                          <div className="rounded-2xl border border-neutral-200 p-4 space-y-2 text-sm">
+                            <div className="flex justify-between"><span className="text-neutral-500">Movement</span><span className="font-bold text-neutral-950">{selectedLiveVehicle.movementStatus}</span></div>
+                            <div className="flex justify-between"><span className="text-neutral-500">Trip status</span><span className="font-bold text-neutral-950">{selectedLiveVehicle.tripStatus}</span></div>
+                            <div className="flex justify-between"><span className="text-neutral-500">Speed</span><span className="font-bold text-neutral-950">{Number(selectedLiveVehicle.speed || 0).toFixed(0)} km/h</span></div>
+                            <div className="flex justify-between"><span className="text-neutral-500">Last ping</span><span className="font-bold text-neutral-950">{selectedLiveVehicle.lastUpdated === "Never" ? "Never" : new Date(selectedLiveVehicle.lastUpdated).toLocaleTimeString()}</span></div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-dashed border-neutral-200 p-6 text-sm text-neutral-500">
+                          No matching live vehicle is available for this driver selection yet.
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-950">Trip playback detail</h3>
+                        {selectedDashboardTrip?.routePoints.length ? (
+                          <button
+                            onClick={() => {
+                              if (!isReplaying) setReplayIndex(0);
+                              setIsReplaying((prev) => !prev);
+                            }}
+                            className="adex-btn-primary py-2 px-3 text-xs flex items-center gap-1.5"
+                          >
+                            {isReplaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                            {isReplaying ? "Pause" : "Replay"}
+                          </button>
+                        ) : null}
+                      </div>
+                      {selectedDashboardTrip ? (
+                        <div className="space-y-4">
+                          <div>
+                            <div className="text-lg font-bold text-neutral-950">{selectedDashboardTrip.driverName}</div>
+                            <div className="text-[11px] text-neutral-500 font-mono mt-1">{selectedDashboardTrip.vehicleNumber}</div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="rounded-2xl border border-neutral-200 p-3">
+                              <div className="text-[10px] uppercase tracking-wider text-neutral-400 font-bold">Distance</div>
+                              <div className="text-lg font-black font-mono text-neutral-950 mt-2">{selectedDashboardTrip.totalDistance.toFixed(1)} km</div>
+                            </div>
+                            <div className="rounded-2xl border border-neutral-200 p-3">
+                              <div className="text-[10px] uppercase tracking-wider text-neutral-400 font-bold">Duration</div>
+                              <div className="text-lg font-black font-mono text-neutral-950 mt-2">{Math.round(selectedDashboardTrip.duration / 60)} min</div>
+                            </div>
+                          </div>
+                          <div className="rounded-2xl border border-neutral-200 p-4 space-y-2 text-sm">
+                            <div className="flex justify-between"><span className="text-neutral-500">Status</span><span className="font-bold text-neutral-950">{selectedDashboardTrip.status}</span></div>
+                            <div className="flex justify-between"><span className="text-neutral-500">Started</span><span className="font-bold text-neutral-950">{new Date(selectedDashboardTrip.startTime).toLocaleString()}</span></div>
+                            <div className="flex justify-between"><span className="text-neutral-500">Ended</span><span className="font-bold text-neutral-950">{selectedDashboardTrip.endTime ? new Date(selectedDashboardTrip.endTime).toLocaleString() : "Live"}</span></div>
+                            <div className="flex justify-between"><span className="text-neutral-500">Route points</span><span className="font-bold text-neutral-950">{selectedDashboardTrip.routePoints.length}</span></div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-dashed border-neutral-200 p-6 text-sm text-neutral-500">
+                          No trip route matches the current selection yet. Choose another driver or refresh the feed.
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             </div>
