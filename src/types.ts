@@ -17,6 +17,7 @@ export interface User {
   tenantId: string;
   createdAt: string;
   updatedAt: string;
+  avatarUrl?: string;
 }
 
 export interface Driver {
@@ -30,6 +31,8 @@ export interface Driver {
   tenantId: string;
   createdAt: string;
   updatedAt: string;
+  avatarUrl?: string;
+  licenseUrl?: string;
 }
 
 export interface IncomeData {

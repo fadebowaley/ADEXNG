@@ -22,9 +22,12 @@ services:
       - NODE_ENV=production
       - PORT=3001
       - MONGODB_URI=mongodb://mongodb:27017/adexng
+    volumes:
+      - app_uploads:/usr/src/app/uploads
     depends_on:
       mongodb:
         condition: service_healthy
 
 volumes:
   mongodb_data:
+  app_uploads:

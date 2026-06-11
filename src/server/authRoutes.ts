@@ -148,4 +148,57 @@ router.post("/change-password", authenticateToken, (req: Request, res: Response)
   }
 });
 
+// PATCH /auth/profile
+router.patch("/profile", authenticateToken, (req: Request, res: Response): void => {
+  try {
+    const userPayload = (req as any).user;
+    const tenantId = (req as any).tenantId || "tenant_default";
+    const { name, phone, avatarUrl, licenseUrl } = req.body;
+
+    const user = JsonDb.users.findOne({ _id: userPayload.userId });
+    if (!user) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+
+    const userUpdates: Partial<any> = {};
+    if (name !== undefined) userUpdates.name = name;
+    if (phone !== undefined) userUpdates.phone = phone;
+    if (avatarUrl !== undefined) userUpdates.avatarUrl = avatarUrl;
+
+    const updatedUser = JsonDb.users.updateOne(userPayload.userId, userUpdates);
+
+    let updatedDriver = null;
+    if (user.role === "Driver") {
+      const driver = JsonDb.drivers.findOne({ userId: user._id, tenantId });
+      if (driver) {
+        const driverUpdates: Partial<any> = {};
+        if (name !== undefined) driverUpdates.fullName = name;
+        if (phone !== undefined) driverUpdates.phone = phone;
+        if (avatarUrl !== undefined) driverUpdates.avatarUrl = avatarUrl;
+        if (licenseUrl !== undefined) driverUpdates.licenseUrl = licenseUrl;
+
+        updatedDriver = JsonDb.drivers.updateOne(driver._id, driverUpdates);
+      }
+    }
+
+    res.json({
+      message: "Profile updated successfully",
+      user: {
+        _id: updatedUser._id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        phone: updatedUser.phone,
+        role: updatedUser.role,
+        isActive: updatedUser.isActive,
+        tenantId: updatedUser.tenantId,
+        avatarUrl: updatedUser.avatarUrl
+      },
+      driverProfile: updatedDriver
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to update profile" });
+  }
+});
+
 export default router;

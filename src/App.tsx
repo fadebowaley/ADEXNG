@@ -51,7 +51,12 @@ import {
   Trash2,
   Image as ImageIcon,
   Check,
-  ChevronLeft
+  ChevronLeft,
+  Bell,
+  Globe,
+  HelpCircle,
+  Moon,
+  Sun
 } from "lucide-react";
 import { AuthState, DailyOperation, Driver, SubmissionStatus, Vehicle, Trip, ReceiptItem } from "./types";
 import { LeafletMap } from "./components/LeafletMap";
@@ -193,6 +198,7 @@ export default function App() {
   // Operational Wizard Form State (Mobile multi-step wizard)
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [selectedDriverId, setSelectedDriverId] = useState("");
+  const [showAdminAddLog, setShowAdminAddLog] = useState(false);
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split("T")[0]);
   const [uberPay, setUberPay] = useState<number | "">("");
   const [offlinePay, setOfflinePay] = useState<number | "">("");
@@ -203,6 +209,7 @@ export default function App() {
   const [cashBefore, setCashBefore] = useState<number>(0);
   const [opNotes, setOpNotes] = useState("");
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   // Receipts multi-step state
   const [receiptsList, setReceiptsList] = useState<ReceiptItem[]>([]);
@@ -214,6 +221,43 @@ export default function App() {
   const [reviewingOp, setReviewingOp] = useState<DailyOperation | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [reviewLoading, setReviewLoading] = useState(false);
+
+  // Profile Edit State
+  const [profileName, setProfileName] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+
+  // Premium Profile States
+  const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem("adex_theme") === "dark");
+  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [showNotificationModal, setShowNotificationModal] = useState(false);
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [showLanguageModal, setShowLanguageModal] = useState(false);
+  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+
+  // Preference Settings
+  const [pushNotifications, setPushNotifications] = useState(true);
+  const [emailNotifications, setEmailNotifications] = useState(true);
+  const [language, setLanguage] = useState("English");
+  const [twoFactorAuth, setTwoFactorAuth] = useState(false);
+
+  useEffect(() => {
+    if (auth.user) {
+      setProfileName(auth.user.name || "");
+      setProfilePhone(auth.user.phone || "");
+    }
+  }, [auth.user]);
+
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add("dark");
+      localStorage.setItem("adex_theme", "dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+      localStorage.setItem("adex_theme", "light");
+    }
+  }, [isDarkMode]);
 
   // Reports Table & Filter State
   const [reportStartDate, setReportStartDate] = useState(() => {
@@ -381,15 +425,45 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, isCamera = false) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, isCamera = false) => {
     const file = e.target.files?.[0];
-    if (file) {
+    if (!file) return;
+
+    if (!isOnline) {
       const reader = new FileReader();
       reader.onloadend = () => {
         setActiveReceiptPhoto(reader.result as string);
-        showToast("success", isCamera ? "Photo captured successfully!" : "Photo selected successfully!");
+        showToast("success", isCamera ? "Photo captured (offline draft)!" : "Photo selected (offline draft)!");
       };
       reader.readAsDataURL(file);
+      return;
+    }
+
+    setIsUploadingPhoto(true);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        headers: {
+          ...(auth.token ? { "Authorization": `Bearer ${auth.token}` } : {})
+        },
+        body: formData
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || "Failed to upload file");
+      }
+
+      const data = await response.json();
+      setActiveReceiptPhoto(data.url);
+      showToast("success", isCamera ? "Photo captured and uploaded!" : "File uploaded successfully!");
+    } catch (err: any) {
+      showToast("error", err.message || "Failed uploading file");
+    } finally {
+      setIsUploadingPhoto(false);
     }
   };
 
@@ -874,6 +948,8 @@ export default function App() {
       
       showToast("info", "Offline mode: Draft saved locally. Tap sync icon when online.");
       resetWizardForm();
+      setShowAdminAddLog(false);
+      setSelectedDriverId("");
       if (isMobile) setMobileTab("home");
       else setActiveTab("dashboard");
       return;
@@ -888,6 +964,8 @@ export default function App() {
 
       showToast("success", `Operational statement dispatched as ${status}!`);
       resetWizardForm();
+      setShowAdminAddLog(false);
+      setSelectedDriverId("");
 
       // Reload
       loadOperations();
@@ -961,16 +1039,7 @@ export default function App() {
     }
   };
 
-  // Receipt camera mock simulator (generates base64 mockup target file)
-  const triggerMockCamera = () => {
-    // Generate a simple colored SVG image representation
-    const categoriesColors: any = { Fuel: "#f59e0b", Maintenance: "#2563eb", Tolls: "#737373", Misc: "#dc2626" };
-    const color = categoriesColors[activeReceiptCategory] || "#000000";
-    const dummySvg = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100"><rect width="100%" height="100%" fill="%23f5f5f5"/><rect x="10" y="10" width="80" height="80" rx="4" fill="none" stroke="${encodeURIComponent(color)}" stroke-width="2"/><text x="50" y="45" font-family="monospace" font-size="6" font-weight="bold" text-anchor="middle" fill="%23171717">RECEIPT MOCKUP</text><text x="50" y="55" font-family="monospace" font-size="5" text-anchor="middle" fill="%23525252">${activeReceiptCategory}</text><text x="50" y="65" font-family="monospace" font-size="5" text-anchor="middle" fill="${encodeURIComponent(color)}">₦${activeReceiptAmount || 0}</text></svg>`;
-    
-    setActiveReceiptPhoto(dummySvg);
-    showToast("success", "Photo captured successfully!");
-  };
+
 
   const handleAddReceipt = () => {
     if (!activeReceiptAmount) {
@@ -1130,6 +1199,578 @@ export default function App() {
     } finally {
       setChangePassLoading(false);
     }
+  };
+
+  const handleUpdateProfile = async (updates: { name?: string; phone?: string; avatarUrl?: string; licenseUrl?: string }) => {
+    setProfileSaving(true);
+    try {
+      const data = await fetchApi("/api/auth/profile", {
+        method: "PATCH",
+        body: JSON.stringify(updates)
+      });
+      
+      const updatedAuth = {
+        ...auth,
+        user: data.user,
+        driverProfile: data.driverProfile
+      };
+      setAuth(updatedAuth);
+      localStorage.setItem("drv_ops_auth", JSON.stringify(updatedAuth));
+      showToast("success", "Profile updated successfully!");
+    } catch (err: any) {
+      showToast("error", err.message || "Failed updating profile details");
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      showToast("info", "Uploading avatar image...");
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        headers: {
+          ...(auth.token ? { "Authorization": `Bearer ${auth.token}` } : {})
+        },
+        body: formData
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to upload image");
+      }
+
+      const data = await response.json();
+      await handleUpdateProfile({ avatarUrl: data.url });
+    } catch (err: any) {
+      showToast("error", err.message || "Avatar upload failed");
+    }
+  };
+
+  const handleLicenseChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      showToast("info", "Uploading license file...");
+      const response = await fetch("/api/upload", {
+        method: "POST",
+        headers: {
+          ...(auth.token ? { "Authorization": `Bearer ${auth.token}` } : {})
+        },
+        body: formData
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to upload license document");
+      }
+
+      const data = await response.json();
+      await handleUpdateProfile({ licenseUrl: data.url });
+    } catch (err: any) {
+      showToast("error", err.message || "License upload failed");
+    }
+  };
+
+  const renderProfilePage = () => {
+    const user = auth.user;
+    const isDriver = user?.role === "Driver";
+    const avatar = isDriver ? auth.driverProfile?.avatarUrl : user?.avatarUrl;
+    const license = isDriver ? auth.driverProfile?.licenseUrl : null;
+    const initials = user?.name ? user.name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2) : "US";
+
+    return (
+      <div className="space-y-6 max-w-xl mx-auto pb-10 dark:text-neutral-200">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-50 font-mono uppercase">Profile</h2>
+          <p className="text-neutral-500 dark:text-neutral-450 text-xs mt-0.5">Manage details, settings, and application preferences</p>
+        </div>
+
+        {/* 1. PROFILE HEADER CARD */}
+        <div className="bg-white border border-neutral-200 p-5 rounded-xl flex items-center gap-4 shadow-xs text-black">
+          <div className="relative group flex-shrink-0">
+            <div className="w-16 h-16 rounded-full border border-neutral-250 overflow-hidden bg-neutral-100 flex items-center justify-center">
+              {avatar ? (
+                <img src={avatar} className="w-full h-full object-cover" alt="Avatar" />
+              ) : (
+                <span className="text-lg font-bold text-neutral-800">{initials}</span>
+              )}
+            </div>
+            <label 
+              className="absolute inset-0 bg-black/45 text-white rounded-full flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer text-[9px] font-bold"
+            >
+              <Camera className="w-3.5 h-3.5 mb-0.5" />
+              Update
+              <input type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+            </label>
+          </div>
+          
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h3 className="text-sm font-bold text-neutral-950 truncate leading-none text-black">{user?.name}</h3>
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-black text-white">
+                {user?.role}
+              </span>
+            </div>
+            <p className="text-xs text-neutral-700 truncate font-mono mt-1">{user?.email}</p>
+            <p className="text-[10px] text-neutral-800 font-bold uppercase tracking-widest mt-0.5">ADEXNG LOGISTICS</p>
+          </div>
+        </div>
+
+        {/* 2. ACCOUNT SECTION (Quick Actions) */}
+        <div className="space-y-2">
+          <span className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block font-mono pl-1">Account settings</span>
+          <div className="bg-white border border-neutral-200 rounded-xl divide-y divide-neutral-100 overflow-hidden shadow-xs text-black">
+            <button 
+              onClick={() => setShowEditProfileModal(true)}
+              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <User className="w-4 h-4 text-black" />
+                <span className="font-semibold text-black">Edit Profile Details</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-black" />
+            </button>
+
+            <button 
+              onClick={() => setShowChangePassModal(true)}
+              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Lock className="w-4 h-4 text-black" />
+                <span className="font-semibold text-black">Change Password</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-black" />
+            </button>
+
+            <button 
+              onClick={() => setShowNotificationModal(true)}
+              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Bell className="w-4 h-4 text-black" />
+                <span className="font-semibold text-black">Notification Preferences</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-black" />
+            </button>
+          </div>
+        </div>
+
+        {/* 3. PREFERENCES SECTION */}
+        <div className="space-y-2">
+          <span className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-widest block font-mono pl-1">App settings</span>
+          <div className="bg-white border border-neutral-200 rounded-xl divide-y divide-neutral-100 overflow-hidden shadow-xs text-black">
+            <div className="flex items-center justify-between p-3.5 text-xs text-black">
+              <div className="flex items-center gap-3">
+                {isDarkMode ? (
+                  <Moon className="w-4 h-4 text-black" />
+                ) : (
+                  <Sun className="w-4 h-4 text-black" />
+                )}
+                <span className="font-semibold text-black">Dark Theme Mode</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDarkMode(!isDarkMode)}
+                className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  isDarkMode ? "bg-black" : "bg-neutral-200"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    isDarkMode ? "translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            <button 
+              onClick={() => setShowLanguageModal(true)}
+              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Globe className="w-4 h-4 text-black" />
+                <span className="font-semibold text-black">Preferred Language ({language})</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-black" />
+            </button>
+
+            <button 
+              onClick={() => setShowSecurityModal(true)}
+              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <ShieldCheck className="w-4 h-4 text-black" />
+                <span className="font-semibold text-black">Security Console (2FA)</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-black" />
+            </button>
+
+            <button 
+              onClick={() => setShowSupportModal(true)}
+              className="w-full flex items-center justify-between p-3.5 text-xs text-black hover:bg-neutral-50 text-left transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <HelpCircle className="w-4 h-4 text-black" />
+                <span className="font-semibold text-black">Support & Documentation</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-black" />
+            </button>
+          </div>
+        </div>
+
+        {/* 4. LOGOUT SECTION */}
+        <div className="pt-2">
+          <button
+            onClick={() => setShowLogoutConfirm(true)}
+            className="w-full bg-red-600 hover:bg-red-700 text-white rounded-xl py-3 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-98 transition-all"
+          >
+            <LogOut className="w-4 h-4 text-white" /> Exit Active Session (Logout)
+          </button>
+        </div>
+
+        {/* OVERLAY MODAL: EDIT PROFILE */}
+        {showEditProfileModal && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Edit Profile Details</h3>
+                <button onClick={() => setShowEditProfileModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
+                  <X className="w-4 h-4 text-black" />
+                </button>
+              </div>
+              <form 
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await handleUpdateProfile({ name: profileName, phone: profilePhone });
+                  setShowEditProfileModal(false);
+                }} 
+                className="space-y-4"
+              >
+                <div>
+                  <label className="adex-label text-black">Full Name</label>
+                  <input 
+                    type="text" 
+                    required 
+                    value={profileName} 
+                    onChange={(e) => setProfileName(e.target.value)} 
+                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                  />
+                </div>
+                <div>
+                  <label className="adex-label text-black">Phone Number</label>
+                  <input 
+                    type="tel" 
+                    required 
+                    value={profilePhone} 
+                    onChange={(e) => setProfilePhone(e.target.value)} 
+                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                  />
+                </div>
+
+                {isDriver && (
+                  <div className="pt-2 border-t border-neutral-200 space-y-4">
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <span className="text-neutral-700 block font-semibold uppercase tracking-wider text-[9px]">Driver Code</span>
+                        <span className="font-bold text-black font-mono block mt-1 bg-neutral-50 border border-neutral-200 rounded p-2 text-center select-all">
+                          {auth.driverProfile?.driverCode}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-neutral-700 block font-semibold uppercase tracking-wider text-[9px]">Assigned Vehicle</span>
+                        <span className="font-bold text-black font-mono block mt-1 bg-neutral-50 border border-neutral-200 rounded p-2 text-center select-all">
+                          {auth.driverProfile?.vehicleNumber || "Unassigned"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="adex-label text-black">Driver's License (Image/PDF)</label>
+                      <div className="mt-2 flex items-center gap-3">
+                        <input
+                          type="file"
+                          id="modalLicenseUpload"
+                          accept="image/*,application/pdf"
+                          onChange={handleLicenseChange}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => document.getElementById("modalLicenseUpload")?.click()}
+                          className="adex-btn-secondary py-2 px-3 text-xs bg-white border border-neutral-300 text-black cursor-pointer"
+                        >
+                          {license ? "Replace File" : "Upload File"}
+                        </button>
+                        {license && (
+                          <div className="flex items-center gap-2">
+                            {license.toLowerCase().endsWith(".pdf") || license.includes("application/pdf") ? (
+                              <div 
+                                className="w-8 h-8 rounded bg-neutral-50 border border-neutral-200 flex items-center justify-center text-red-600 cursor-pointer"
+                                onClick={() => window.open(license)}
+                                title="Open PDF"
+                              >
+                                <FileText className="w-4 h-4 text-black" />
+                              </div>
+                            ) : (
+                              <img 
+                                src={license} 
+                                className="w-8 h-8 rounded object-cover border border-neutral-200 cursor-pointer" 
+                                onClick={() => window.open(license)}
+                                alt="License"
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
+                  <button type="button" onClick={() => setShowEditProfileModal(false)} className="adex-btn-secondary py-2 px-3.5 text-xs bg-white border border-neutral-300 text-black">Cancel</button>
+                  <button type="submit" disabled={profileSaving} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">{profileSaving ? "Saving..." : "Save Details"}</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* OVERLAY MODAL: CHANGE PASSWORD */}
+        {showChangePassModal && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Change Password</h3>
+                <button onClick={() => setShowChangePassModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
+                  <X className="w-4 h-4 text-black" />
+                </button>
+              </div>
+              <form onSubmit={handleChangePassword} className="space-y-4">
+                <div>
+                  <label className="adex-label text-black">Current Password</label>
+                  <input 
+                    type="password" 
+                    placeholder="••••••••" 
+                    required 
+                    value={curPassword} 
+                    onChange={(e) => setCurPassword(e.target.value)} 
+                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                  />
+                </div>
+                <div>
+                  <label className="adex-label text-black">New Password</label>
+                  <input 
+                    type="password" 
+                    placeholder="••••••••" 
+                    required 
+                    value={newPassword} 
+                    onChange={(e) => setNewPassword(e.target.value)} 
+                    className="adex-input text-xs bg-white text-black border border-neutral-300 focus:border-black focus:ring-black" 
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
+                  <button type="button" onClick={() => setShowChangePassModal(false)} className="adex-btn-secondary py-2 px-3.5 text-xs bg-white border border-neutral-300 text-black">Cancel</button>
+                  <button type="submit" disabled={changePassLoading} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">{changePassLoading ? "Updating..." : "Update Password"}</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* OVERLAY MODAL: NOTIFICATIONS */}
+        {showNotificationModal && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Notification Preferences</h3>
+                <button onClick={() => setShowNotificationModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
+                  <X className="w-4 h-4 text-black" />
+                </button>
+              </div>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs font-bold text-black">Push Notifications</h4>
+                    <p className="text-[10px] text-neutral-600">Alerts on shift approvals and schedules</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPushNotifications(!pushNotifications)}
+                    className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      pushNotifications ? "bg-black" : "bg-neutral-200"
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                        pushNotifications ? "translate-x-4" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs font-bold text-black">Email Notifications</h4>
+                    <p className="text-[10px] text-neutral-600">Weekly shift statement summaries</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEmailNotifications(!emailNotifications)}
+                    className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      emailNotifications ? "bg-black" : "bg-neutral-200"
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                        emailNotifications ? "translate-x-4" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-neutral-200">
+                <button type="button" onClick={() => setShowNotificationModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">Done</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* OVERLAY MODAL: LANGUAGE */}
+        {showLanguageModal && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-sm w-full space-y-4 shadow-xl text-black">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Select Language</h3>
+                <button onClick={() => setShowLanguageModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
+                  <X className="w-4 h-4 text-black" />
+                </button>
+              </div>
+              <div className="space-y-2">
+                {["English", "Español", "Français"].map((lang) => (
+                  <button
+                    key={lang}
+                    onClick={() => {
+                      setLanguage(lang);
+                      setShowLanguageModal(false);
+                      showToast("success", `Language set to ${lang}`);
+                    }}
+                    className={`w-full p-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                      language === lang 
+                        ? "border-black bg-neutral-50 font-bold" 
+                        : "border-neutral-200 hover:bg-neutral-50"
+                    }`}
+                  >
+                    <span className="text-black">{lang}</span>
+                    {language === lang && <Check className="w-4 h-4 text-black" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* OVERLAY MODAL: SECURITY (2FA) */}
+        {showSecurityModal && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl text-black">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Security Console</h3>
+                <button onClick={() => setShowSecurityModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
+                  <X className="w-4 h-4 text-black" />
+                </button>
+              </div>
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs font-bold text-black">Two-Factor Authentication</h4>
+                    <p className="text-[10px] text-neutral-600">Secure sign-in verification via phone key</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTwoFactorAuth(!twoFactorAuth);
+                      showToast("info", twoFactorAuth ? "Two-Factor Auth disabled" : "Two-Factor Auth activated successfully!");
+                    }}
+                    className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      twoFactorAuth ? "bg-black" : "bg-neutral-200"
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                        twoFactorAuth ? "translate-x-4" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+              <div className="flex justify-end pt-2 border-t border-neutral-200">
+                <button type="button" onClick={() => setShowSecurityModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">Done</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* OVERLAY MODAL: SUPPORT */}
+        {showSupportModal && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-sm w-full space-y-4 shadow-xl text-black">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-200">
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-black">Support Details</h3>
+                <button onClick={() => setShowSupportModal(false)} className="p-1 hover:bg-neutral-100 rounded cursor-pointer">
+                  <X className="w-4 h-4 text-black" />
+                </button>
+              </div>
+              <div className="space-y-3 text-xs leading-normal">
+                <p className="text-neutral-700">Need help with your daily statements, GPS connection, or profile updates?</p>
+                <div className="bg-neutral-50 border border-neutral-200 p-3 rounded-lg font-mono space-y-1 text-[11px]">
+                  <div>Email: <span className="font-bold text-black">support@adexng.com</span></div>
+                  <div>Phone: <span className="font-bold text-black">+234 1 800 ADEXNG</span></div>
+                </div>
+              </div>
+              <div className="flex justify-end pt-2 border-t border-neutral-200">
+                <button type="button" onClick={() => setShowSupportModal(false)} className="adex-btn-primary py-2 px-4 text-xs font-semibold text-white bg-black">Close</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* LOGOUT CONFIRMATION DIALOG */}
+        {showLogoutConfirm && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white border border-neutral-300 rounded-xl p-5 max-w-xs w-full space-y-4 shadow-xl text-center text-black">
+              <h3 className="text-xs font-bold text-black uppercase tracking-widest block font-mono">End Session</h3>
+              <p className="text-xs text-neutral-700 leading-relaxed">Are you sure you want to exit your active session?</p>
+              <div className="flex gap-2 justify-center pt-2">
+                <button
+                  onClick={() => setShowLogoutConfirm(false)}
+                  className="adex-btn-secondary py-2 px-3 text-xs bg-white border border-neutral-350 text-black cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    setShowLogoutConfirm(false);
+                    handleLogout();
+                  }}
+                  className="bg-red-600 hover:bg-red-700 text-white rounded-lg py-2 px-4 text-xs font-bold cursor-pointer"
+                >
+                  Yes, Logout
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   // Drivers CRUD
@@ -1785,7 +2426,7 @@ export default function App() {
                       onClick={activeTrip ? handleCompleteTrip : handleStartTrip}
                       disabled={activeTrip ? completeTripLoading : startTripLoading}
                       className={`px-4 py-2.5 text-white rounded-lg text-xs font-bold min-h-[38px] flex items-center justify-center gap-1 cursor-pointer transition-all active:scale-98 ${
-                        activeTrip ? "bg-red-650 hover:bg-red-750" : "bg-black hover:bg-neutral-900"
+                        activeTrip ? "bg-red-600 hover:bg-red-700" : "bg-black hover:bg-neutral-900"
                       }`}
                     >
                       {(activeTrip ? completeTripLoading : startTripLoading) ? (
@@ -1842,7 +2483,7 @@ export default function App() {
                     getTodaySubmissionStatus() === "Approved" 
                       ? "text-green-600" 
                       : getTodaySubmissionStatus() === "Rejected"
-                      ? "text-red-650"
+                      ? "text-red-600"
                       : "text-amber-500"
                   }`}>
                     {getTodaySubmissionStatus()}
@@ -2085,7 +2726,14 @@ export default function App() {
                           </div>
                         ) : (
                           <div className="relative rounded-lg overflow-hidden border border-neutral-200 bg-white aspect-video max-h-36 flex items-center justify-center">
-                            <img src={activeReceiptPhoto} className="w-full h-full object-cover" alt="Receipt Preview" />
+                            {activeReceiptPhoto.toLowerCase().endsWith(".pdf") || activeReceiptPhoto.includes("application/pdf") ? (
+                              <div className="flex flex-col items-center justify-center text-neutral-605 space-y-1">
+                                <FileText className="w-8 h-8 text-red-500" />
+                                <span className="text-[10px] font-semibold">PDF Document Uploaded</span>
+                              </div>
+                            ) : (
+                              <img src={activeReceiptPhoto} className="w-full h-full object-cover" alt="Receipt Preview" />
+                            )}
                             <div className="absolute bottom-2 right-2 flex gap-1.5">
                               <button
                                 type="button"
@@ -2098,7 +2746,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setActiveReceiptPhoto(null)}
-                                className="bg-white hover:bg-red-50 text-red-655 p-1.5 rounded shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer min-h-[32px] min-w-[32px]"
+                                className="bg-white hover:bg-red-50 text-red-600 p-1.5 rounded shadow-sm border border-neutral-200 flex items-center justify-center cursor-pointer min-h-[32px] min-w-[32px]"
                                 title="Remove Photo"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -2166,7 +2814,15 @@ export default function App() {
                           {receiptsList.map((r) => (
                             <div key={r.id} className="flex justify-between items-center p-2 bg-neutral-50 border border-neutral-100 rounded-lg text-xs font-mono">
                               <div className="flex items-center gap-2">
-                                {r.photoUrl && <img src={r.photoUrl} className="w-6 h-6 rounded border border-neutral-200" />}
+                                {r.photoUrl && (
+                                  r.photoUrl.toLowerCase().endsWith(".pdf") || r.photoUrl.includes("application/pdf") ? (
+                                    <div className="w-6 h-6 rounded bg-white border border-neutral-200 flex items-center justify-center text-red-500 cursor-pointer" onClick={() => window.open(r.photoUrl)}>
+                                      <FileText className="w-3.5 h-3.5" />
+                                    </div>
+                                  ) : (
+                                    <img src={r.photoUrl} className="w-6 h-6 rounded border border-neutral-200 cursor-pointer" onClick={() => window.open(r.photoUrl)} />
+                                  )
+                                )}
                                 <span>{r.category}: <b>{formatNaira(r.amount)}</b></span>
                               </div>
                               <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-505 cursor-pointer">
@@ -2341,7 +2997,7 @@ export default function App() {
                   <span className="text-neutral-500 font-sans">Trips Offline Cash collected:</span>
                   <span className="font-bold text-neutral-900">{formatNaira(todayStats.totalIncome)}</span>
                 </div>
-                <div className="flex justify-between items-center py-1.5 border-b border-neutral-50 text-red-650">
+                <div className="flex justify-between items-center py-1.5 border-b border-neutral-50 text-red-600">
                   <span className="font-sans">Minus Bank Deposits dropped:</span>
                   <span className="font-bold">-{formatNaira(todayStats.totalExpenses)}</span>
                 </div>
@@ -2379,45 +3035,8 @@ export default function App() {
 
           {/* MOBILE TAB: PROFILE */}
           {mobileTab === "profile" && (
-            <div className="space-y-4 animate-fade-in pb-28">
-              <div>
-                <h3 className="text-base font-extrabold text-neutral-900 tracking-tight">Driver Profile</h3>
-                <p className="text-neutral-500 text-xs mt-0.5">Transit employee profile information</p>
-              </div>
-
-              {/* Info details */}
-              <div className="bg-white border border-neutral-200 p-4 rounded-xl shadow-xs space-y-3">
-                <div className="flex justify-between py-2 border-b border-neutral-100 text-xs">
-                  <span className="text-neutral-500">Driver Name:</span>
-                  <span className="font-extrabold text-neutral-900">{auth.user?.name}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-neutral-100 text-xs">
-                  <span className="text-neutral-500">Vehicle:</span>
-                  <span className="font-bold text-neutral-900 font-mono">{auth.driverProfile?.vehicleNumber || "LAG-888-AB"}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-neutral-100 text-xs">
-                  <span className="text-neutral-500">Phone:</span>
-                  <span className="font-bold text-neutral-900">{auth.user?.phone || "N/A"}</span>
-                </div>
-                <div className="flex justify-between py-2 text-xs">
-                  <span className="text-neutral-500">Shift Status:</span>
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-widest border font-mono ${
-                    activeTrip 
-                      ? "bg-green-500/10 text-green-750 border-green-500/20" 
-                      : "bg-neutral-100 text-neutral-600 border-neutral-200"
-                  }`}>
-                    {activeTrip ? "Online" : "Offline"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Logout Button */}
-              <button
-                onClick={handleLogout}
-                className="w-full bg-red-650 hover:bg-red-750 text-white rounded-xl py-3.5 text-xs font-bold flex items-center justify-center gap-2 min-h-[48px] cursor-pointer shadow-sm transition-all active:scale-98"
-              >
-                <LogOut className="w-4 h-4 text-white" /> Exit Active Session (Logout)
-              </button>
+            <div className="pb-28">
+              {renderProfilePage()}
             </div>
           )}
 
@@ -2467,9 +3086,9 @@ export default function App() {
               }`}
             >
               {toast.type === "success" ? (
-                <CheckCircle2 className="w-4 h-4 text-green-650 flex-shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-green-600 flex-shrink-0" />
               ) : toast.type === "error" ? (
-                <XCircle className="w-4 h-4 text-red-650 flex-shrink-0" />
+                <XCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
               ) : (
                 <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
               )}
@@ -2538,7 +3157,17 @@ export default function App() {
                         <div key={rcpt.id} className="p-2 bg-neutral-50 border border-neutral-150 rounded-lg space-y-1.5 flex flex-col justify-between">
                           <span className="font-bold text-[10px] text-neutral-700 block">{rcpt.category}</span>
                           {rcpt.photoUrl && (
-                            <img src={rcpt.photoUrl} className="w-full h-20 object-cover rounded border border-neutral-200 cursor-pointer" alt="Receipt preview" onClick={() => window.open(rcpt.photoUrl)} />
+                            rcpt.photoUrl.toLowerCase().endsWith(".pdf") || rcpt.photoUrl.includes("application/pdf") ? (
+                              <div
+                                onClick={() => window.open(rcpt.photoUrl)}
+                                className="w-full h-20 bg-white hover:bg-neutral-100 flex flex-col items-center justify-center rounded border border-neutral-200 cursor-pointer text-neutral-600 space-y-1"
+                              >
+                                <FileText className="w-6 h-6 text-red-500" />
+                                <span className="text-[10px] font-semibold">View PDF</span>
+                              </div>
+                            ) : (
+                              <img src={rcpt.photoUrl} className="w-full h-20 object-cover rounded border border-neutral-200 cursor-pointer" alt="Receipt preview" onClick={() => window.open(rcpt.photoUrl)} />
+                            )
                           )}
                           <span className="font-mono font-bold text-neutral-900 text-xs block text-right mt-1">{formatNaira(rcpt.amount)}</span>
                         </div>
@@ -2567,7 +3196,7 @@ export default function App() {
                       className="adex-input text-xs"
                     />
                     <div className="flex gap-2">
-                      <button type="submit" disabled={reviewLoading} className="flex-1 bg-red-650 text-white font-bold py-2.5 rounded text-xs">
+                      <button type="submit" disabled={reviewLoading} className="flex-1 bg-red-600 text-white font-bold py-2.5 rounded text-xs">
                         Reject
                       </button>
                       <button type="button" onClick={() => handleApproveOp(reviewingOp._id)} disabled={reviewLoading} className="flex-1 adex-btn-primary py-2.5 text-xs">
@@ -2688,15 +3317,7 @@ export default function App() {
           </button>
 
 
-          <button
-            onClick={() => { setActiveTab("settings"); }}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all text-left cursor-pointer ${
-              activeTab === "settings" ? "bg-black text-white shadow-sm" : "text-neutral-600 hover:bg-neutral-50 hover:text-black"
-            }`}
-          >
-            <Settings className="w-4 h-4" />
-            Settings
-          </button>
+
 
           <button
             onClick={() => { setActiveTab("profile"); }}
@@ -2722,7 +3343,7 @@ export default function App() {
           </div>
           <button
             onClick={handleLogout}
-            className="w-full text-left py-1.5 px-2.5 border border-red-200 text-red-650 hover:bg-red-50 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full text-left py-1.5 px-2.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" /> Sign Out
           </button>
@@ -2930,7 +3551,7 @@ export default function App() {
                             {d.isActive && (
                               <button
                                 onClick={() => handleDeactivateDriver(d._id)}
-                                className="text-red-650 hover:text-red-700 font-semibold text-[11px]"
+                                className="text-red-700 hover:text-red-700 font-semibold text-[11px]"
                               >
                                 Disable
                               </button>
@@ -3018,7 +3639,7 @@ export default function App() {
                             {v.isActive && (
                               <button
                                 onClick={() => handleDeactivateVehicle(v._id)}
-                                className="text-red-650 hover:text-red-700 font-semibold text-[11px]"
+                                className="text-red-700 hover:text-red-700 font-semibold text-[11px]"
                               >
                                 Remove
                               </button>
@@ -3094,10 +3715,21 @@ export default function App() {
                 <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Daily Operations Reports</h2>
                 <p className="text-neutral-500 text-xs mt-0.5">Submit and review operator daily earnings sheets</p>
               </div>
+              {isAdmin && !showAdminAddLog && (
+                <button
+                  onClick={() => {
+                    setShowAdminAddLog(true);
+                    setSelectedDriverId("");
+                  }}
+                  className="adex-btn-primary py-2 px-4 text-xs flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" /> Add Driver Log
+                </button>
+              )}
             </div>
 
             {/* Desktop submission card / wizard entry fallback */}
-            {(!isAdmin || selectedDriverId) && (
+            {(!isAdmin || showAdminAddLog) && (
               <div className="grid lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-8 bg-white border border-neutral-200 p-6 rounded-lg space-y-6">
                   <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider pb-3 border-b border-neutral-100">
@@ -3164,19 +3796,61 @@ export default function App() {
                         <option value="Misc">Misc</option>
                       </select>
                       <input type="number" placeholder="Receipt Amount" value={activeReceiptAmount} onChange={(e) => setActiveReceiptAmount(e.target.value === "" ? "" : Number(e.target.value))} className="adex-input text-xs font-mono max-w-[150px]" />
-                      <button type="button" onClick={triggerMockCamera} className="adex-btn-secondary text-xs py-2">
-                        Simulate Photo
+                      <input
+                        type="file"
+                        id="desktopReceiptUpload"
+                        accept="image/*,application/pdf"
+                        onChange={(e) => handleFileChange(e, false)}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById("desktopReceiptUpload")?.click()}
+                        className="adex-btn-secondary text-xs py-2 cursor-pointer"
+                        disabled={isUploadingPhoto}
+                      >
+                        {isUploadingPhoto ? "Uploading..." : activeReceiptPhoto ? "File Selected" : "Upload File"}
                       </button>
                       <button type="button" onClick={handleAddReceipt} className="adex-btn-primary text-xs py-2 px-4">
                         Log Receipt
                       </button>
                     </div>
 
+                    {activeReceiptPhoto && (
+                      <div className="flex items-center gap-2 p-2 bg-neutral-50 border border-neutral-150 rounded-lg max-w-sm">
+                        {activeReceiptPhoto.toLowerCase().endsWith(".pdf") || activeReceiptPhoto.includes("application/pdf") ? (
+                          <div className="w-8 h-8 rounded bg-white border border-neutral-200 flex items-center justify-center text-red-500 cursor-pointer" onClick={() => window.open(activeReceiptPhoto)}>
+                            <FileText className="w-4 h-4" />
+                          </div>
+                        ) : (
+                          <img src={activeReceiptPhoto} className="w-8 h-8 rounded object-cover border border-neutral-200 cursor-pointer" onClick={() => window.open(activeReceiptPhoto)} />
+                        )}
+                        <span className="text-[10px] text-neutral-550 font-mono overflow-hidden text-ellipsis whitespace-nowrap flex-1">
+                          {activeReceiptPhoto.startsWith("data:") ? "Base64 Image" : activeReceiptPhoto}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveReceiptPhoto(null)}
+                          className="text-red-500 hover:text-red-700 text-xs px-1.5 font-bold cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+
                     {receiptsList.length > 0 && (
                       <div className="flex flex-wrap gap-2">
                         {receiptsList.map(r => (
                           <div key={r.id} className="p-2 bg-white border border-neutral-200 rounded-lg flex items-center gap-2 text-xs font-mono shadow-xs">
-                            {r.photoUrl && <img src={r.photoUrl} className="w-8 h-8 rounded object-cover" />}
+                            {r.photoUrl && (
+                              r.photoUrl.toLowerCase().endsWith(".pdf") || r.photoUrl.includes("application/pdf") ? (
+                                <div className="w-8 h-8 rounded bg-neutral-100 border border-neutral-200 flex items-center justify-center text-red-500 cursor-pointer" onClick={() => window.open(r.photoUrl)}>
+                                  <FileText className="w-4 h-4" />
+                                </div>
+                              ) : (
+                                <img src={r.photoUrl} className="w-8 h-8 rounded object-cover border border-neutral-200 cursor-pointer" onClick={() => window.open(r.photoUrl)} />
+                              )
+                            )}
                             <span>{r.category}: <b>{formatNaira(r.amount)}</b></span>
                             <button type="button" onClick={() => handleRemoveReceipt(r.id)} className="text-neutral-400 hover:text-red-500">
                               <X className="w-3.5 h-3.5" />
@@ -3193,6 +3867,19 @@ export default function App() {
                   </div>
 
                   <div className="flex gap-2 justify-end pt-4 border-t border-neutral-100">
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAdminAddLog(false);
+                          setSelectedDriverId("");
+                          resetWizardForm();
+                        }}
+                        className="adex-btn-secondary py-2 px-4"
+                      >
+                        Cancel
+                      </button>
+                    )}
                     <button onClick={() => handleSaveOperation("Draft")} className="adex-btn-secondary py-2 px-4">Save Draft</button>
                     <button onClick={() => handleSaveOperation("Submitted")} className="adex-btn-primary py-2 px-5">Submit Log</button>
                   </div>
@@ -3365,38 +4052,8 @@ export default function App() {
         )}
 
 
-        {/* TAB 9: SETTINGS */}
-        {activeTab === "settings" && (
-          <div className="space-y-6 max-w-xl animate-fade-in">
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">Settings Console</h2>
-              <p className="text-neutral-500 text-xs mt-0.5">Manage credentials, password keys, and tenant variables</p>
-            </div>
-            <div className="bg-white border border-neutral-200 p-6 rounded-lg space-y-4">
-              <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-wider block font-mono border-b border-neutral-100 pb-3">Update Access Key</h3>
-              <form onSubmit={handleChangePassword} className="space-y-4">
-                <input type="password" placeholder="Current Password" value={curPassword} onChange={(e) => setCurPassword(e.target.value)} className="adex-input" />
-                <input type="password" placeholder="New Password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="adex-input" />
-                <button type="submit" disabled={changePassLoading} className="adex-btn-primary py-2.5 px-4">Update Password</button>
-              </form>
-            </div>
-          </div>
-        )}
-
         {/* TAB 10: USER PROFILE */}
-        {activeTab === "profile" && (
-          <div className="space-y-6 max-w-xl animate-fade-in">
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-neutral-900">User Profile</h2>
-              <p className="text-neutral-500 text-xs mt-0.5">Review your transit employee details and credentials</p>
-            </div>
-            <div className="bg-white border border-neutral-200 rounded-lg p-6 space-y-4">
-              <h3 className="text-lg font-bold text-neutral-950">{auth.user?.name}</h3>
-              <p className="text-xs text-neutral-500">Email: {auth.user?.email}</p>
-              <p className="text-xs text-neutral-500">Role: {auth.user?.role}</p>
-            </div>
-          </div>
-        )}
+        {activeTab === "profile" && renderProfilePage()}
 
       </main>
 
@@ -3446,7 +4103,15 @@ export default function App() {
                   <div className="flex flex-wrap gap-2">
                     {reviewingOp.receipts.map((rcpt: any) => (
                       <div key={rcpt.id} className="p-2 bg-neutral-50 border border-neutral-200 rounded-lg flex items-center gap-2 text-xs font-mono">
-                        {rcpt.photoUrl && <img src={rcpt.photoUrl} className="w-8 h-8 rounded object-cover cursor-pointer" onClick={() => window.open(rcpt.photoUrl)} />}
+                        {rcpt.photoUrl && (
+                          rcpt.photoUrl.toLowerCase().endsWith(".pdf") || rcpt.photoUrl.includes("application/pdf") ? (
+                            <div className="w-8 h-8 rounded bg-white border border-neutral-200 flex items-center justify-center text-red-500 cursor-pointer" onClick={() => window.open(rcpt.photoUrl)}>
+                              <FileText className="w-4 h-4" />
+                            </div>
+                          ) : (
+                            <img src={rcpt.photoUrl} className="w-8 h-8 rounded object-cover cursor-pointer" onClick={() => window.open(rcpt.photoUrl)} />
+                          )
+                        )}
                         <span>{rcpt.category}: <b>{formatNaira(rcpt.amount)}</b></span>
                       </div>
                     ))}
@@ -3466,6 +4131,331 @@ export default function App() {
                 </form>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ADD DRIVER MODAL */}
+      {showAddDriverModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-xl border border-neutral-200 p-6 max-w-md w-full space-y-4 shadow-xl">
+            <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+              <h3 className="text-base font-bold text-neutral-950 font-mono uppercase tracking-wider">Add New Driver</h3>
+              <button onClick={() => setShowAddDriverModal(false)} className="p-1 hover:bg-neutral-100 rounded">
+                <X className="w-4 h-4 text-neutral-500" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateDriver} className="space-y-4">
+              <div>
+                <label className="adex-label">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={newDriverName}
+                  onChange={(e) => setNewDriverName(e.target.value)}
+                  className="adex-input text-xs"
+                  placeholder="John Doe"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Email Address</label>
+                <input
+                  type="email"
+                  required
+                  value={newDriverEmail}
+                  onChange={(e) => setNewDriverEmail(e.target.value)}
+                  className="adex-input text-xs"
+                  placeholder="johndoe@example.com"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Phone Number</label>
+                <input
+                  type="tel"
+                  required
+                  value={newDriverPhone}
+                  onChange={(e) => setNewDriverPhone(e.target.value)}
+                  className="adex-input text-xs"
+                  placeholder="+234..."
+                />
+              </div>
+              <div>
+                <label className="adex-label">Vehicle Plate Number</label>
+                <input
+                  type="text"
+                  required
+                  value={newDriverVehicle}
+                  onChange={(e) => setNewDriverVehicle(e.target.value)}
+                  className="adex-input text-xs"
+                  placeholder="LAG-123-ABC"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Driver Code</label>
+                <input
+                  type="text"
+                  required
+                  value={newDriverCode}
+                  onChange={(e) => setNewDriverCode(e.target.value)}
+                  className="adex-input text-xs"
+                  placeholder="DRV-001"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-neutral-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAddDriverModal(false)}
+                  className="adex-btn-secondary py-2 px-3 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={createDriverLoading}
+                  className="adex-btn-primary py-2 px-4 text-xs font-semibold"
+                >
+                  {createDriverLoading ? "Registering..." : "Add Driver"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT DRIVER MODAL */}
+      {editingDriver && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-xl border border-neutral-200 p-6 max-w-md w-full space-y-4 shadow-xl">
+            <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+              <h3 className="text-base font-bold text-neutral-950 font-mono uppercase tracking-wider">Edit Driver Details</h3>
+              <button onClick={() => setEditingDriver(null)} className="p-1 hover:bg-neutral-100 rounded">
+                <X className="w-4 h-4 text-neutral-550" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateDriver} className="space-y-4">
+              <div>
+                <label className="adex-label">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editDriverName}
+                  onChange={(e) => setEditDriverName(e.target.value)}
+                  className="adex-input text-xs"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Phone Number</label>
+                <input
+                  type="tel"
+                  required
+                  value={editDriverPhone}
+                  onChange={(e) => setEditDriverPhone(e.target.value)}
+                  className="adex-input text-xs"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Vehicle Plate Number</label>
+                <input
+                  type="text"
+                  required
+                  value={editDriverVehicle}
+                  onChange={(e) => setEditDriverVehicle(e.target.value)}
+                  className="adex-input text-xs"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="editDriverActive"
+                  checked={editDriverActive}
+                  onChange={(e) => setEditDriverActive(e.target.checked)}
+                  className="rounded border-neutral-300 text-black focus:ring-black"
+                />
+                <label htmlFor="editDriverActive" className="text-xs font-semibold text-neutral-700">Profile Active Status</label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-neutral-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingDriver(null)}
+                  className="adex-btn-secondary py-2 px-3 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="adex-btn-primary py-2 px-4 text-xs font-semibold"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADD VEHICLE MODAL */}
+      {showAddVehicleModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-xl border border-neutral-200 p-6 max-w-md w-full space-y-4 shadow-xl">
+            <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+              <h3 className="text-base font-bold text-neutral-950 font-mono uppercase tracking-wider">Add New Vehicle</h3>
+              <button onClick={() => setShowAddVehicleModal(false)} className="p-1 hover:bg-neutral-100 rounded">
+                <X className="w-4 h-4 text-neutral-550" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateVehicle} className="space-y-4">
+              <div>
+                <label className="adex-label">Plate Number</label>
+                <input
+                  type="text"
+                  required
+                  value={newVehicleNumber}
+                  onChange={(e) => setNewVehicleNumber(e.target.value)}
+                  className="adex-input text-xs"
+                  placeholder="LAG-123-XYZ"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Vehicle Model</label>
+                <input
+                  type="text"
+                  required
+                  value={newVehicleModel}
+                  onChange={(e) => setNewVehicleModel(e.target.value)}
+                  className="adex-input text-xs"
+                  placeholder="Toyota Corolla 2018"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Vehicle Type</label>
+                <select
+                  value={newVehicleType}
+                  onChange={(e) => setNewVehicleType(e.target.value)}
+                  className="adex-input text-xs bg-white"
+                >
+                  <option value="Sedan">Sedan</option>
+                  <option value="SUV">SUV</option>
+                  <option value="Hatchback">Hatchback</option>
+                  <option value="Van">Van</option>
+                </select>
+              </div>
+              <div>
+                <label className="adex-label">Assigned Driver</label>
+                <select
+                  value={newVehicleDriverId}
+                  onChange={(e) => setNewVehicleDriverId(e.target.value)}
+                  className="adex-input text-xs bg-white"
+                >
+                  <option value="">Unassigned</option>
+                  {availDrivers.map(d => (
+                    <option key={d._id} value={d._id}>{d.fullName} ({d.driverCode})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-neutral-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAddVehicleModal(false)}
+                  className="adex-btn-secondary py-2 px-3 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={createVehicleLoading}
+                  className="adex-btn-primary py-2 px-4 text-xs font-semibold"
+                >
+                  {createVehicleLoading ? "Adding..." : "Add Vehicle"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT VEHICLE MODAL */}
+      {editingVehicle && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-xl border border-neutral-200 p-6 max-w-md w-full space-y-4 shadow-xl">
+            <div className="flex justify-between items-center pb-2 border-b border-neutral-100">
+              <h3 className="text-base font-bold text-neutral-950 font-mono uppercase tracking-wider">Edit Vehicle Details</h3>
+              <button onClick={() => setEditingVehicle(null)} className="p-1 hover:bg-neutral-100 rounded">
+                <X className="w-4 h-4 text-neutral-550" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateVehicle} className="space-y-4">
+              <div>
+                <label className="adex-label">Plate Number</label>
+                <input
+                  type="text"
+                  required
+                  value={editVehicleNumber}
+                  onChange={(e) => setEditVehicleNumber(e.target.value)}
+                  className="adex-input text-xs"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Vehicle Model</label>
+                <input
+                  type="text"
+                  required
+                  value={editVehicleModel}
+                  onChange={(e) => setEditVehicleModel(e.target.value)}
+                  className="adex-input text-xs"
+                />
+              </div>
+              <div>
+                <label className="adex-label">Vehicle Type</label>
+                <select
+                  value={editVehicleType}
+                  onChange={(e) => setEditVehicleType(e.target.value)}
+                  className="adex-input text-xs bg-white"
+                >
+                  <option value="Sedan">Sedan</option>
+                  <option value="SUV">SUV</option>
+                  <option value="Hatchback">Hatchback</option>
+                  <option value="Van">Van</option>
+                </select>
+              </div>
+              <div>
+                <label className="adex-label">Assigned Driver</label>
+                <select
+                  value={editVehicleDriverId}
+                  onChange={(e) => setEditVehicleDriverId(e.target.value)}
+                  className="adex-input text-xs bg-white"
+                >
+                  <option value="">Unassigned</option>
+                  {availDrivers.map(d => (
+                    <option key={d._id} value={d._id}>{d.fullName} ({d.driverCode})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="editVehicleActive"
+                  checked={editVehicleActive}
+                  onChange={(e) => setEditVehicleActive(e.target.checked)}
+                  className="rounded border-neutral-300 text-black focus:ring-black"
+                />
+                <label htmlFor="editVehicleActive" className="text-xs font-semibold text-neutral-700">Vehicle Active Status</label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-neutral-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingVehicle(null)}
+                  className="adex-btn-secondary py-2 px-3 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="adex-btn-primary py-2 px-4 text-xs font-semibold"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

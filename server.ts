@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from "express";
 import path from "path";
 import fs from "fs";
 import http from "http";
+import multer from "multer";
 import authRoutes from "./src/server/authRoutes";
 import driverRoutes from "./src/server/driverRoutes";
 import dailyOperationsRoutes from "./src/server/dailyOperationsRoutes";
@@ -39,6 +40,49 @@ app.use("/locations", locationRoutes);
 app.use("/api/locations", locationRoutes);
 app.use("/trips", tripRoutes);
 app.use("/api/trips", tripRoutes);
+
+// Configure local uploads folder storage
+const uploadDir = path.join(process.cwd(), "uploads");
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const ext = path.extname(file.originalname);
+    cb(null, file.fieldname + "-" + uniqueSuffix + ext);
+  }
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+});
+
+// Serve uploads folder statically
+app.use("/uploads", express.static(uploadDir));
+
+// Route to handle receipt image/pdf uploads
+app.post("/api/upload", upload.single("file"), (req: Request, res: Response): void => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: "Please provide a file attachment to upload" });
+      return;
+    }
+    const fileUrl = `/uploads/${req.file.filename}`;
+    res.status(201).json({
+      message: "File uploaded successfully",
+      url: fileUrl,
+      filename: req.file.filename,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed uploading file" });
+  }
+});
 
 // Simple healthcheck
 app.get("/api/health", (req: Request, res: Response) => {
